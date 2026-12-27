@@ -51,10 +51,11 @@ make test
 make test SWIFT_FLAGS=-O
 make app-build SWIFT_FLAGS=-O
 make snapshots
+make measure-history
 make verify
 make verify SWIFT_FLAGS=-O
 ```
 
-前四项无需真实账号。`make snapshots` 生成合成内容预览到 `.build/Previews/`。回环验证还需要 Rust 1.85+、系统 Python 3 和 OpenSSL。测试与回环验证只使用自有页面。没有发布包、自动更新或远端部署。
+这些检查均无需真实账号。`make snapshots` 生成合成内容预览到 `.build/Previews/`。`make measure-history` 用 1 千至 10 万轮合成记录测量内存分组与搜索。回环验证还需要 Rust 1.85+、系统 Python 3 和 OpenSSL。测试与回环验证只使用自有页面。没有发布包、自动更新或远端部署。
 
 [原生验证基线](docs/sites.md) · [回环和性能对照](docs/verification.md) · [MIT 许可](LICENSE)

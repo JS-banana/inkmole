@@ -95,3 +95,25 @@ func checkRetention(_ rules: SiteRules) async throws {
         recorder.stop(page)
     }
 }
+
+func checkSearchScheduling() async throws {
+    let entries = (0..<200).map { i in
+        LocalTurn(id: "case-\(i)", site: "Claude", conversation: "t-\(i / 5)",
+                  prompt: "试验 \(i)", answer: i == 8 ? "Café Ｍac" : "常规内容", state: "complete")
+    }
+    let workbench = Workbench(mode: .preview, sample: entries)
+    try require(workbench.hits.count == 40, "Grouping is immediately available before searching")
+    workbench.query = "常规"
+    workbench.query = "cafe Mac"
+    try require(workbench.searching, "Large history schedules work off the UI actor")
+    let deadline = ContinuousClock.now + .seconds(5)
+    while workbench.searching && .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    try require(workbench.hits.map(\.id) == ["case-8"] && workbench.hits.first?.excerpt == "Café Ｍac",
+                "Only the latest query publishes results and preserves original diacritics and width")
+    workbench.query = "试验"
+    workbench.query = ""
+    try await Task.sleep(for: .milliseconds(200))
+    try require(!workbench.searching && workbench.hits.count == 40,
+                "Clearing a query cannot be undone by an older pending search")
+    workbench.close()
+}

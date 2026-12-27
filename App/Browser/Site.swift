@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-enum Site: String, CaseIterable {
+enum Site: String, CaseIterable, Sendable {
     case chatGPT = "ChatGPT"
     case claude = "Claude"
     case deepSeek = "DeepSeek"

@@ -24,7 +24,7 @@
 
 ## 验证与交付
 
-1. 改模型、保存、JS 或多站逻辑时同步行为检查，先运行 `make test`，再运行 `make test SWIFT_FLAGS=-O`。新用例放在 `Tests/`，不访问真实站点。原验证分支的固定样本只用于本机回归。
+1. 改模型、保存、JS 或多站逻辑时同步行为检查，先运行 `make test`，再运行 `make test SWIFT_FLAGS=-O`。新用例放在 `Tests/`，不访问真实站点。原验证分支的固定样本只用于本机回归。调整检索时以 `make measure-history` 对比合成语料的耗时，分开报告检索、加载与绘制。
 2. 开发版构建用 `make app-build` 和 `make app-build SWIFT_FLAGS=-O`。开发进程在运行时不要覆盖其包。UI 先走 `make snapshots` 和 `make preview`，检查窄屏、主题、空态、失败和键盘路径。保持 `docs/images/` 的精选合成截图与实际来源一致。
 3. 涉及浏览器、并发或隔离时运行 `make verify` 和 `make verify SWIFT_FLAGS=-O`。仅允许自有回环主机、临时端口与测试证书，不修改系统代理、钥匙串或 Safari。回环结果不代表真实站点已通过。
 4. 按[验收](docs/acceptance.md)分别列出代码构建、本机测试、原生窗口观察、真实站点与未验证项目。对外登录由用户自己完成。改产品边界时同步文档与测试，检查链接、`git diff --check` 和未跟踪文件。

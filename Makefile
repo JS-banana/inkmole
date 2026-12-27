@@ -33,10 +33,16 @@ define bundle
 	codesign --verify --strict $(1)
 endef
 
-.PHONY: test app-build app preview-build preview snapshots sites-build sites records
-test:
-	$(call bundle,$(TEST),$(CORE) Tests/*.swift,com.amberkeeper.macos.tests,AmberKeeper Tests,Tests/Check.js)
+.PHONY: test-build test measure-history app-build app preview-build preview snapshots sites-build sites records
+test-build:
+	$(call bundle,$(TEST),$(CORE) App/Workbench.swift Tests/*.swift,com.amberkeeper.macos.tests,AmberKeeper Tests,Tests/Check.js)
+
+test: test-build
 	$(TEST)/Contents/MacOS/AmberKeeperDev
+
+measure-history: SWIFT_FLAGS := -O
+measure-history: test-build
+	$(TEST)/Contents/MacOS/AmberKeeperDev --measure-history
 
 app-build:
 	@if pgrep -f "^$(CURDIR)/$(MAC_APP)/Contents/MacOS/AmberKeeperDev" >/dev/null; then echo '请先退出当前开发版。'; exit 1; fi

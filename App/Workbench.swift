@@ -9,11 +9,14 @@ final class Workbench {
 
     let mode: Mode
     var page: Page = .history
-    var history = History([])
-    var query = "" { didSet { if query != oldValue { selected = nil } } }
-    var scope: SearchScope = .all { didSet { selected = nil } }
-    var source: Site? { didSet { selected = nil } }
-    var savedOnly = false { didSet { selected = nil } }
+    private(set) var history = History([]) { didSet { updateHits() } }
+    private(set) var hits: [HistoryHit] = []
+    private(set) var searching = false
+    @ObservationIgnored private var lookup: Task<Void, Never>?
+    var query = "" { didSet { if query != oldValue { filterChanged() } } }
+    var scope: SearchScope = .all { didSet { filterChanged() } }
+    var source: Site? { didSet { filterChanged() } }
+    var savedOnly = false { didSet { filterChanged() } }
     var selected: String?
     var searchPulse = 0
     var comparison = Comparison()
@@ -26,8 +29,10 @@ final class Workbench {
 
     init(mode: Mode, sample: [LocalTurn] = []) {
         self.mode = mode
-        if mode == .preview { history = History(sample) }
-        else { refresh() }
+        if mode == .preview {
+            history = History(sample)
+            updateHits()
+        } else { refresh() }
     }
 
     private func access() throws -> RecordStore {
@@ -49,8 +54,30 @@ final class Workbench {
         } catch { unreadable = true }
     }
 
-    var hits: [HistoryHit] {
-        history.hits(query, site: source, savedOnly: savedOnly, scope: scope)
+    private func filterChanged() {
+        selected = nil
+        updateHits()
+    }
+
+    // Only the latest filter may publish results. No store or web view crosses
+    // the actor boundary, only a value snapshot of already retained records.
+    private func updateHits() {
+        lookup?.cancel()
+        lookup = nil
+        if history.rows.count <= 120 || (query.isEmpty && !savedOnly) {
+            searching = false
+            hits = history.hits(query, site: source, savedOnly: savedOnly, scope: scope)
+            return
+        }
+        searching = true
+        hits = []
+        lookup = Task { [weak self, history, query, source, savedOnly, scope] in
+            do { try await Task.sleep(for: .milliseconds(110)) } catch { return }
+            let matches = await history.search(query, site: source, savedOnly: savedOnly, scope: scope)
+            guard !Task.isCancelled, let self else { return }
+            self.hits = matches
+            self.searching = false
+        }
     }
 
     func clearFilters() {
@@ -139,6 +166,7 @@ final class Workbench {
     }
 
     func close() {
+        lookup?.cancel()
         trial.reset()
         for browser in browsers.values { browser.shutdown() }
         browsers.removeAll()

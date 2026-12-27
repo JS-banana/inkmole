@@ -69,6 +69,9 @@ struct HistoryView: View {
                                    detail: "请检查资料库的位置和权限。原有记录保持不变。")
                         Button("重新读取") { model.refresh() }.buttonStyle(ActionStyle())
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if model.searching {
+                    Text("正在查找本地记录…").foregroundStyle(ink.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let selection {
                     let focus = selection.thread.turns.first(where: { $0.id == model.selected })?.id ?? selection.id
                     ReaderView(model: model, thread: selection.thread, focus: focus)
@@ -174,7 +177,7 @@ struct HistoryView: View {
             ScrollView {
                 LazyVStack(spacing: 3) {
                     ForEach(hits) { hit in
-                        ResultRow(hit: hit, selected: selected == hit.id, numbered: model.savedOnly || hit.excerpt != nil, title: model.savedOnly || hit.excerpt != nil ?
+                        ResultRow(hit: hit, selected: selected == hit.id, numbered: model.savedOnly || hit.term != nil, title: model.savedOnly || hit.term != nil ?
                                   hit.turn.title : hit.thread.title) {
                             model.selected = hit.id
                             searching = false

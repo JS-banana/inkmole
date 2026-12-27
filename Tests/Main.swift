@@ -7,9 +7,14 @@ struct Checks {
         app.setActivationPolicy(.accessory)
         Task {
             do {
+                if CommandLine.arguments.contains("--measure-history") {
+                    try measureHistory()
+                    exit(0)
+                }
                 let rules = try SiteRules.load(Bundle.main.url(forResource: "Rules", withExtension: "json")!)
                 try checkRecordStore()
                 try checkHistory()
+                try await checkSearchScheduling()
                 try await checkComparison()
                 try await checkExamples(rules: rules)
                 try await checkRetention(rules)

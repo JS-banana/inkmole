@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-struct LocalTurn: Equatable, Identifiable {
+nonisolated struct LocalTurn: Equatable, Identifiable, Sendable {
     let id: String
     let site: String
     let conversation: String
