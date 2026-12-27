@@ -6,6 +6,8 @@
 
 这是独立原生项目的第一个开发版本。使用 Swift、SwiftUI、AppKit、WebKit 和系统 SQLite。**历史检索、精选和已有回答对比可以实际操作。多目标发送只提供本机演练**，不会向真实账号群发。
 
+**接手开发**　先看[新对话起点与行动路线](docs/plan.md)，下一项是同站双档案的隔离样本。正式库、加密、迁移和账号切换还在设计阶段。AmberKeeper 为当前工作名，[品牌候选](docs/naming.md)尚未启用。目录及登录身份未改动。
+
 ![AmberKeeper 本地阅读器，合成内容](docs/images/reader.png)
 
 ## 从哪开始
@@ -13,7 +15,9 @@
 | 想做的事 | 入口 |
 | --- | --- |
 | 看产品定位、保存策略与验证标准 | [产品选择](docs/product.md) |
-| 了解当前能用的功能和下一次开发的依赖 | [路线图](docs/plan.md) · [验收](docs/acceptance.md) |
+| 核实已经验收的功能 | [构建、实机与性能证据](docs/acceptance.md) |
+| 设计正式数据管理 | [空间与存储](docs/data/storage.md) · [账号与交互](docs/data/identity.md) · [生命周期](docs/data/lifecycle.md) |
+| 复核隔离与故障 | [验收场景](docs/data/scenarios.md) · [可重放的内存示例](docs/data/probe.md) |
 | 查看两个设计方向与窗口效果 | [设计记录](docs/design.md) |
 | 设计同题多发、失败恢复和单路追问 | [对比协议](docs/comparison.md) |
 | 了解代码、存储边界与 Rust 取舍 | [架构](docs/architecture.md) |
