@@ -12,8 +12,8 @@ for (let i = leadingReply ? 1 : 0; i < items.length; i++) {
   const prompt = question(items[i]);
   const reply = items[i + 1];
   const paired = reply && !reply.user;
-  const text = paired ? answer(reply)?.text : null;
-  if (!prompt.trim() || !text?.trim()) ambiguous = true;
+  const text = readAnswer && paired ? answer(reply)?.text : null;
+  if (!prompt.trim() || (readAnswer && !text?.trim())) ambiguous = true;
   bytes += byteCount(prompt) + byteCount(text || "");
   if (bytes > 16000000) return null;
   rows.push({prompt, answer:text ?? null});

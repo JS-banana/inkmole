@@ -146,7 +146,7 @@ func checkExamples(rules: SiteRules) async throws {
         let changed = try await render(site, damaged)
         try expect(!changed.rows[1].aOK && !changed.rows[2].qOK && !changed.rows[2].aOK,
                    "\(label) truncated and whitespace changes")
-        var observation = Observation()
+        var observation = SampleObservation()
         let start = ContinuousClock.now
         let first = observation.status(completed, url: view.url, now: start)
         let later = observation.status(completed, url: view.url, now: start + .seconds(1))

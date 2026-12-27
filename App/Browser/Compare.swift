@@ -4,10 +4,12 @@ import WebKit
 // including duplicate questions, and discard the page text after reporting.
 struct PageComparison {
     let visible, saved, prompts, answers, complete: Int
-    let pending, ambiguous: Bool
+    let pending, ambiguous, questionsOnly: Bool
     let verifiedRange: ClosedRange<Int>?
 
     var title: String {
+        if saved == 0 { return "本地还没有这段会话" }
+        if questionsOnly { return "仅核对提问" }
         if matches { return "本页与本地记录一致" }
         if sameText { return "本页文字一致，含未完成回答" }
         if verifiedRange != nil { return "已核对部分记录" }
@@ -23,7 +25,11 @@ struct PageComparison {
     var summary: String {
         let counts = "网页可见 \(visible) 轮，本地 \(saved) 轮。"
         if pending { return counts + "网页还在生成，请稍后再核对。" }
-        if saved == 0 { return counts + "没有可对照的本地记录。" }
+        if saved == 0 { return "没有可对照的本地记录，未读取网页正文。" }
+        if questionsOnly {
+            guard visible == saved, !ambiguous else { return counts + "无法逐轮核对，未读取回答正文。" }
+            return counts + "提问一致 \(prompts) 轮。根据保存范围，未读取回答正文。"
+        }
         if let verifiedRange {
             let span = verifiedRange.lowerBound == verifiedRange.upperBound
                 ? "\(verifiedRange.lowerBound)" : "\(verifiedRange.lowerBound) 至 \(verifiedRange.upperBound)"
@@ -42,11 +48,20 @@ struct PageComparison {
     }
 
     static func read(_ view: WKWebView, site: Site, rules: SiteRules, store: RecordStore?,
-                     fixture: String? = nil) async throws -> PageComparison? {
+                     fixture: String? = nil, limitToQuestions: Bool = false) async throws -> PageComparison? {
         guard let url = view.url, let host = site.url.host else { return nil }
         let local = fixture != nil && url.absoluteString == "about:blank"
         guard local || (fixture == nil && site.permits(url)) else { return nil }
+        let records = try store?.list(in: (site.rawValue, fixture ?? url.lastPathComponent)) ?? []
+        guard !records.isEmpty else {
+            return PageComparison(visible: 0, saved: 0, prompts: 0, answers: 0, complete: 0, pending: false,
+                                  ambiguous: false, questionsOnly: true, verifiedRange: nil)
+        }
+        // A visible slice cannot reliably identify the exact missing answer.
+        // For mixed scopes, compare prompts only across the whole page.
+        let limited = limitToQuestions || records.contains { $0.state == "question" }
         let arguments: [String: Any] = [
+            "readAnswer": !limited,
             "origin": "https://\(host)", "path": url.path, "fixture": local,
             "rules": rules.fields, "site": site.rawValue
         ]
@@ -54,7 +69,6 @@ struct PageComparison {
                                                        in: nil, contentWorld: .defaultClient)
         guard view.url == url, let data = value as? [String: Any] else { return nil }
         let page = try JSONDecoder().decode(Transcript.self, from: JSONSerialization.data(withJSONObject: data))
-        let records = try store?.list(in: (site.rawValue, fixture ?? url.lastPathComponent)) ?? []
         let visible = page.rows.count
         var questions = 0, responses = 0
         var range: ClosedRange<Int>?
@@ -70,7 +84,7 @@ struct PageComparison {
                     if visible == records.count {
                         if samePrompt { questions += 1 }
                         if sameAnswer { responses += 1 }
-                    } else if !samePrompt || !sameAnswer || turn.state != "complete" {
+                    } else if !samePrompt || !sameAnswer || !turn.finished {
                         exact = false
                         break
                     }
@@ -82,8 +96,8 @@ struct PageComparison {
             }
         }
         return PageComparison(visible: visible, saved: records.count, prompts: questions, answers: responses,
-                              complete: records.filter { $0.state == "complete" }.count,
-                              pending: page.pending, ambiguous: page.ambiguous || page.leadingReply,
+                              complete: records.filter { $0.finished }.count,
+                              pending: page.pending, ambiguous: page.ambiguous || page.leadingReply, questionsOnly: limited,
                               verifiedRange: range)
     }
 }

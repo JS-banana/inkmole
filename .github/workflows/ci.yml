@@ -21,7 +21,9 @@ jobs:
           xcodebuild -version
           xcrun swift --version
           rustc --version
-      - name: Build site checker without opening remote pages
+      - name: Check the store, native app and offline site fixtures
         run: make sites-build SWIFT_FLAGS=-O
+      - name: Render the isolated workspace gallery
+        run: make snapshots
       - name: Run isolated WebKit checks
         run: make verify SWIFT_FLAGS=-O

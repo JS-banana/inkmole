@@ -1,13 +1,24 @@
 import Foundation
 import SQLite3
 
-struct LocalTurn: Equatable {
+struct LocalTurn: Equatable, Identifiable {
     let id: String
     let site: String
     let conversation: String
     let prompt: String
     let answer: String?
     let state: String
+
+    var finished: Bool { state == "complete" || state == "kept" }
+    var savedLabel: String {
+        switch state {
+        case "kept": "精选回答"
+        case "complete": "已保存"
+        case "partial": "部分回答"
+        case "question": "仅存提问"
+        default: "未确认回答"
+        }
+    }
 }
 
 @MainActor
@@ -69,20 +80,47 @@ final class RecordStore {
     }
 
     func save(_ turn: LocalTurn) throws {
+        guard turn.state != "kept" else { throw Failure.invalidTurn }
+        try write(turn, selected: false)
+    }
+
+    // A selection can only update a saved question with the exact same identity.
+    func keep(_ completed: LocalTurn) throws -> LocalTurn {
+        guard completed.state == "complete" else { throw Failure.invalidTurn }
+        let kept = LocalTurn(id: completed.id, site: completed.site, conversation: completed.conversation,
+                             prompt: completed.prompt, answer: completed.answer, state: "kept")
+        try write(kept, selected: true)
+        return kept
+    }
+
+    // Unmarking preserves the selected text. It never purges a reply or edits its source.
+    func unmark(_ turn: LocalTurn) throws {
+        guard turn.state == "kept", turn.answer != nil else { throw Failure.invalidTurn }
+        try write(LocalTurn(id: turn.id, site: turn.site, conversation: turn.conversation, prompt: turn.prompt,
+                            answer: turn.answer, state: "complete"), selected: true)
+    }
+
+    private func write(_ turn: LocalTurn, selected: Bool) throws {
         guard UUID(uuidString: turn.id) != nil, turn.id.utf8.count == 36,
               turn.site.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil,
               turn.conversation.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil,
               !turn.prompt.isEmpty,
-              (turn.state == "pending" && turn.answer == nil)
-              || (["partial", "complete"].contains(turn.state) && turn.answer?.isEmpty == false)
+              (["pending", "question"].contains(turn.state) && turn.answer == nil)
+              || (["partial", "complete", "kept"].contains(turn.state) && turn.answer?.isEmpty == false)
         else { throw Failure.invalidTurn }
 
-        let statement = try prepare("""
+        let selection = """
+            UPDATE turns SET answer = ?5, state = ?6
+            WHERE id = ?1 AND site = ?2 AND conversation = ?3 AND prompt = ?4
+              AND ((?6 = 'kept' AND (state = 'question' OR (state = 'complete' AND answer = ?5)))
+                   OR (?6 = 'complete' AND state = 'kept' AND answer = ?5))
+            """
+        let statement = try prepare(selected ? selection : """
             INSERT INTO turns (id, site, conversation, prompt, answer, state) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET answer = excluded.answer, state = excluded.state
             WHERE site = excluded.site AND conversation = excluded.conversation AND prompt = excluded.prompt
-              AND (state = 'pending'
-                   OR (state = excluded.state AND answer = excluded.answer)
+              AND ((state = 'pending' AND excluded.state != 'question')
+                   OR (state = excluded.state AND answer IS excluded.answer)
                    OR (state = 'partial' AND (excluded.state = 'complete'
                        OR length(excluded.answer) > length(answer))))
             """)
@@ -131,6 +169,16 @@ final class RecordStore {
             case SQLITE_DONE: return turns
             default: throw Failure.unreadable
             }
+        }
+    }
+}
+
+extension RecordStore {
+    static var location: URL {
+        get throws {
+            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: false)
+            return support.appending(path: "AmberKeeper Dev/Library/Records.sqlite")
         }
     }
 }

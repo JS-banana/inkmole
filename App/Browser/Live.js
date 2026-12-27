@@ -87,6 +87,7 @@ if (session?.token !== token) {
     const prior = locate().items;
     const tail = prior.at(-1);
     const questions = prior.filter(item => item.user);
+    session.unconfirmed = false;
     session.candidate = {
       prompt, at: Date.now(), from: current(), count: questions.length,
       user: questions.at(-1)?.node, reply: tail && !tail.user ? tail.node : null
@@ -98,8 +99,11 @@ if (session?.token !== token) {
 session.expires = Date.now() + 4000;
 const cid = current();
 const candidate = session.candidate;
-if (candidate && (Date.now() - candidate.at > 30000 || (candidate.from && candidate.from !== cid)))
+if (candidate && (Date.now() - candidate.at > 30000 || (candidate.from && candidate.from !== cid))) {
+  session.unconfirmed = true;
   session.candidate = null;
+}
+if (session.unconfirmed) return {status:"unconfirmed"};
 if (session.turn && session.turn.cid !== cid) session.turn = session.previous = null;
 if (session.previous?.id === priorAck) session.previous = null;
 if (!cid) return {status: session.candidate ? "submitting" : "ready"};
@@ -137,7 +141,7 @@ function appended(before) {
 if (session.candidate && user && appended(candidate) &&
     !value(composer()).trim() && matches(items[last], candidate.prompt)) {
   const old = session.turn;
-  session.previous = old && old.id !== ack && !old.finished && !old.stopped &&
+  session.previous = keepPrevious && old && old.id !== ack && !old.finished && !old.stopped &&
     items[last - 2]?.node === old.node ? old : null;
   session.turn = {cid, node:user, prompt:candidate.prompt, id:nextID, position:last, predecessor:items[last - 1]?.node,
                   stopped:!!candidate.stopped, lastAnswer:"", since:0};
@@ -149,6 +153,9 @@ const turn = session.turn;
 if (!turn || (!session.previous && (turn.finished || turn.id === ack))) {
   session.turn = null;
   return {status:"ready"};
+}
+if (!readAnswer) {
+  return {status:"turn", id:turn.id, prompt:turn.prompt, conversation:cid};
 }
 // If a long answer pushes its own question offscreen, follow only the
 // exact answer node already paired with that question in this conversation.

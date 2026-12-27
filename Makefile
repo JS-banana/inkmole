@@ -14,31 +14,48 @@ build:
 	codesign --force --sign - .build/AmberKeeperValidation.app
 	codesign --verify --strict .build/AmberKeeperValidation.app
 
-SITES_APP := .build/AmberKeeperDev.app
-SITES := $(SITES_APP)/Contents
-.PHONY: sites-build sites records
-SITES_RUNNING = ps -axww -o comm= | grep -Fx "$(abspath $(SITES))/MacOS/AmberKeeperDev" >/dev/null
-sites-build:
-	@if $(SITES_RUNNING); then echo "验证窗口正在运行。独立构建请使用 make sites-build SITES_APP=.build/Next/AmberKeeperDev.app"; exit 1; fi
-	mkdir -p $(SITES)/MacOS $(SITES)/Resources
-	cp Validation/Sites/*.js Validation/Sites/Rules.json $(SITES)/Resources/
-	$(SWIFT) $(SWIFT_FLAGS) Validation/Sites/*.swift -o $(SITES)/MacOS/AmberKeeperDev
-	cp Validation/Sites/Info.plist $(SITES)/
-	codesign --force --sign - $(SITES_APP)
-	codesign --verify --strict $(SITES_APP)
-	$(SITES)/MacOS/AmberKeeperDev --check
+CORE := $(wildcard App/Library/*.swift App/Browser/*.swift App/Compare/*.swift)
+MAC := $(CORE) $(wildcard App/*.swift App/UI/*.swift)
+BROWSER_ASSETS := $(wildcard App/Browser/*.js) App/Browser/Rules.json
+MAC_APP := .build/AmberKeeperDev.app
+PREVIEW := .build/AmberKeeperPreview.app
+TEST := .build/AmberKeeperTests.app
 
-sites:
-	@if $(SITES_RUNNING); then \
-		echo "复用已打开的验证窗口，保留当前登录态。"; open "$(SITES_APP)"; \
-	else \
-		$(MAKE) sites-build && open "$(SITES_APP)" --args --rules "$(CURDIR)/Validation/Sites/Rules.json"; \
-	fi
+# Each binary is a separate bundle. Tests and renders never start the website session.
+define bundle
+	@mkdir -p $(1)/Contents/MacOS $(1)/Contents/Resources
+	@cp App/Info.plist $(1)/Contents/
+	@plutil -replace CFBundleIdentifier -string "$(3)" $(1)/Contents/Info.plist
+	@plutil -replace CFBundleName -string "$(4)" $(1)/Contents/Info.plist
+	@cp $(BROWSER_ASSETS) logo.png $(5) $(1)/Contents/Resources/
+	$(SWIFT) $(SWIFT_FLAGS) $(2) -o $(1)/Contents/MacOS/AmberKeeperDev
+	codesign --force --sign - $(1)
+	codesign --verify --strict $(1)
+endef
 
-records:
-	@if $(SITES_RUNNING); then \
-		echo "开发版正在运行，可点击本地记录。独立离线回读请先退出开发版。"; \
-	else \
-		if [ ! -x "$(SITES)/MacOS/AmberKeeperDev" ]; then $(MAKE) sites-build || exit 1; fi; \
-		open "$(SITES_APP)" --args --offline; \
-	fi
+.PHONY: test app-build app preview-build preview snapshots sites-build sites records
+test:
+	$(call bundle,$(TEST),$(CORE) Tests/*.swift,com.amberkeeper.macos.tests,AmberKeeper Tests,Tests/Check.js)
+	$(TEST)/Contents/MacOS/AmberKeeperDev
+
+app-build:
+	@if pgrep -f "^$(CURDIR)/$(MAC_APP)/Contents/MacOS/AmberKeeperDev" >/dev/null; then echo '请先退出当前开发版。'; exit 1; fi
+	$(call bundle,$(MAC_APP),$(MAC),com.amberkeeper.macos.dev,AmberKeeper Dev)
+
+app: app-build
+	open $(MAC_APP)
+
+records: app-build
+	open $(MAC_APP) --args --offline
+
+preview-build:
+	$(call bundle,$(PREVIEW),-D PREVIEW $(MAC) Preview/*.swift,com.amberkeeper.macos.preview,AmberKeeper Preview)
+
+preview: preview-build
+	open $(PREVIEW)
+
+snapshots: preview-build
+	$(PREVIEW)/Contents/MacOS/AmberKeeperDev --snapshots .build/Previews
+
+sites-build: test app-build
+sites: app

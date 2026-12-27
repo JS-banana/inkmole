@@ -1,29 +1,60 @@
-<p align="center"><img src="./logo.png" width="76" height="76" alt="AmberKeeper"></p>
+<p align="center"><img src="./logo.png" width="68" height="68" alt="AmberKeeper"></p>
 
-# AmberKeeper
+# AmberKeeper for Mac
 
-在 AI 官网聊天，回到本机找回自己问过的问题和当时的回答。
+用自己问过的一句话，找回散落在不同 AI 站点的回答。离线读原文，把值得留的标为精选，在原来的会话里继续。
 
-v2 是面向 macOS 的开发版。ChatGPT、Claude、DeepSeek 各有独立的持久登录环境。三个站点都可在启用后尝试保存官网中新发送的提问和可见回答。网页变动、提前切走、中断或复杂回答仍可能导致漏记，暂时不要把这里作为唯一副本。
+这是独立原生项目的第一个开发版本。使用 Swift、SwiftUI、AppKit、WebKit 和系统 SQLite。**历史检索、精选和已有回答对比可以实际操作。多目标发送只提供本机演练**，不会向真实账号群发。
 
-## 试用
+![AmberKeeper 本地阅读器，合成内容](docs/images/reader.png)
 
-在 Mac 上安装 Xcode 26 或更新版本，运行以下命令。
+## 从哪开始
+
+| 想做的事 | 入口 |
+| --- | --- |
+| 看产品定位、保存策略与验证标准 | [产品选择](docs/product.md) |
+| 了解当前能用的功能和下一次开发的依赖 | [路线图](docs/plan.md) · [验收](docs/acceptance.md) |
+| 查看两个设计方向与窗口效果 | [设计记录](docs/design.md) |
+| 设计同题多发、失败恢复和单路追问 | [对比协议](docs/comparison.md) |
+| 了解代码、存储边界与 Rust 取舍 | [架构](docs/architecture.md) |
+| 了解独立仓库的来源和独立模型意见 | [决策记录](docs/decision-log.md) |
+
+## 在 Mac 上试用
+
+开发目标 macOS 15.4+，需要 Xcode 26+ 且提供 Swift 6.2+。本机实测环境见[验收](docs/acceptance.md)。先从示例版体验，不需要账号。
 
 ```sh
-make sites
+make preview
 ```
 
-1. 在「AmberKeeper Dev」里登录官网。退出程序或重新编译后仍使用同一份站点环境，服务端会话过期时可能需要重新登录。
-2. 在目标站点勾选 **保存新问答**，等状态变为“已就绪”，再在官网输入框正常提问。各站单独开启，每次启动默认关闭。应用不自动发送。
-3. 顶部会显示提问已保存、部分回答或问答已保存。点击 **本地记录** 查看。文字保存在当前用户的 `~/Library/Application Support/AmberKeeper Dev/Library/Records.sqlite`，没有额外的数据库加密。登录凭据由 WebKit 管理。
-4. 想核对历史时，等回答结束后点击 **核对本页**。它只比较本页已显示的问答和同一会话的本地记录，不会补录、改写历史。长对话可能只显示其中一段。
-5. 要验证离线回读，请先退出开发版，再运行 `make records`。该入口不打开官网。
+- 按 ⇧⌘K，搜索“雨”，点进第 2 轮，保留一条精选。变更只在示例窗口内存中生效。
+- 选择任意两条回答旁的分栏按钮，按 ⇧⌘D 并排阅读。点“回到原文”返回对应轮次。
+- 在对比台点“同题演练”，选择两至三个目标，检查预览。可以只重试失败列，选用一条后单独追问，再返回比较。示例使用预写内容，改题后只返回本机接收字节数。
 
-这是技术验证，未作为产品发布。只保存开启后识别到的新提交。重新打开官网历史不会导入旧记录，未完成的回答保留已有片段。关闭保存不会移除旧记录。请仅在获准留存内容的站点和账号中使用。
+## 开发版与本地记录
+
+```sh
+make app
+```
+
+开发版首先打开本地记录，选择左下角的站点才会加载官网。各站独立登录，每次启动默认不保存。仅在有权使用和留存内容的场景下开启。开发版沿用验证阶段的固定身份，旧开发窗口须先退出。服务端会话过期仍可能需要重新登录。
+
+- **只存提问**在确认官网新提交后保存输入。**提问与精选**允许在离开当前会话或发下一条前选留最新完整回答。**完整问答**也保留可确认的部分回答。
+- “核对本页”只比较已显示的内容，不会导入账号全部历史。网页结构变化、极长回答、站点中断和换号仍有风险。不要把开发版当作唯一副本。
+- 开发库位于 `~/Library/Application Support/AmberKeeper Dev/Library/Records.sqlite`。使用当前用户文件权限，没有额外数据库加密。登录凭据由 WebKit 管理。每站仅一个账号档案，请勿混用不同人的会话。
+- 退出开发版后，`make records` 启动离线阅读入口，不加载官网。
 
 ## 验证
 
-`make sites-build` 编译并运行离线网页与 SQLite 检查。`make verify` 另外验证自有回环源，需系统 Python 3、OpenSSL 和 Rust 1.85+。两者都不需要 AI 账号。
+```sh
+make test
+make test SWIFT_FLAGS=-O
+make app-build SWIFT_FLAGS=-O
+make snapshots
+make verify
+make verify SWIFT_FLAGS=-O
+```
 
-[官网实测与限制](docs/sites.md) · [本机测试](docs/verification.md) · [架构与路径](docs/architecture.md) · [产品目标](CONTEXT.md) · [计划](docs/plan.md) · [MIT 许可](LICENSE)
+前四项无需真实账号。`make snapshots` 生成合成内容预览到 `.build/Previews/`。回环验证还需要 Rust 1.85+、系统 Python 3 和 OpenSSL。测试与回环验证只使用自有页面。没有发布包、自动更新或远端部署。
+
+[原生验证基线](docs/sites.md) · [回环和性能对照](docs/verification.md) · [MIT 许可](LICENSE)

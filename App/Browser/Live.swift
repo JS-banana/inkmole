@@ -1,12 +1,18 @@
 import Foundation
 import WebKit
 
-extension RecordStore {
-    static var location: URL {
-        get throws {
-            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                     appropriateFor: nil, create: false)
-            return support.appending(path: "AmberKeeper Dev/Library/Records.sqlite")
+enum Retention: String, CaseIterable {
+    case off = "不保存"
+    case questions = "只存提问"
+    case curated = "提问与精选"
+    case full = "完整问答"
+
+    var description: String {
+        switch self {
+        case .off: "不记录新的提问或回答。"
+        case .questions: "只保留已发送的提问，不读取回答正文。"
+        case .curated: "自动保存提问。最新完整回答可在下一次发送或离开会话前手动精选。"
+        case .full: "保存提问和可见的回答正文。未生成完的内容会标为部分回答。"
         }
     }
 }
@@ -14,6 +20,7 @@ extension RecordStore {
 // Owned by one enabled web view; no state is taken from the selected tab.
 @MainActor
 final class LiveRecorder {
+    let retention: Retention
     private let token = UUID().uuidString
     private let site: Site
     private let rules: SiteRules
@@ -22,7 +29,9 @@ final class LiveRecorder {
     private var last: LocalTurn?
     private var previous: LocalTurn?
 
-    init(site: Site, rules: SiteRules, store: RecordStore) throws {
+    init(site: Site, rules: SiteRules, store: RecordStore, retention: Retention = .full) throws {
+        guard retention != .off else { throw Failure.invalidEvent }
+        self.retention = retention
         self.site = site
         self.rules = rules
         self.store = store
@@ -34,12 +43,23 @@ final class LiveRecorder {
         let prior: Completion?
         let status: String
         let id, conversation, prompt, answer: String?
-        let complete, pending, ended: Bool?
-        let strategy: String?
-        let users, count: Int?
+        let complete: Bool?
+    }
+
+    func selectable(at url: URL?) -> LocalTurn? {
+        guard retention == .curated, let last, last.state == "complete",
+              let url, site.permits(url), last.conversation == url.lastPathComponent else { return nil }
+        return last
+    }
+
+    func keep(id: String, at url: URL?) throws {
+        guard let value = selectable(at: url), value.id == id else { throw Failure.invalidEvent }
+        last = try store.keep(value)
     }
 
     func stop(_ view: WKWebView) {
+        last = nil
+        previous = nil
         let code = """
             const session = globalThis.__amberKeeperLive;
             if (session?.token === token) {
@@ -54,6 +74,10 @@ final class LiveRecorder {
     func poll(_ view: WKWebView, fixture: String? = nil) async throws -> String {
         guard let url = view.url,
               let host = site.url.host else { return "等待聊天页面" }
+        if retention == .curated, fixture == nil, let saved = last,
+           !site.permits(url) || url.lastPathComponent != saved.conversation {
+            last = nil
+        }
         let local = fixture != nil && url.absoluteString == "about:blank"
         guard local || (url.scheme == "https" && url.host == host && url.port == nil
                         && (url.path == site.url.path || site.permits(url))) else { return "此页不保存" }
@@ -61,9 +85,10 @@ final class LiveRecorder {
         let cid = fixture ?? url.lastPathComponent
         let args: [String: Any] = [
             "home": site.url.path, "origin": "https://\(host)", "path": url.path, "fixture": local, "site": site.rawValue,
+            "keepPrevious": retention == .full, "readAnswer": retention != .questions,
             "rules": rules.fields, "token": token, "conversation": fixture ?? "",
             "priorAck": previous.flatMap { $0.state == "complete" ? $0.id : nil } ?? "",
-            "nextID": UUID().uuidString, "ack": last.flatMap { $0.state == "complete" ? $0.id : nil } ?? ""
+            "nextID": UUID().uuidString, "ack": last.flatMap { $0.finished || $0.state == "question" ? $0.id : nil } ?? ""
         ]
         let value = try await view.callAsyncJavaScript(script, arguments: args, in: nil, contentWorld: .defaultClient)
         try Task.checkCancellation()
@@ -71,7 +96,7 @@ final class LiveRecorder {
         let event = try JSONDecoder().decode(Event.self, from: JSONSerialization.data(withJSONObject: data))
         // The same poll can be the first sighting of the new prompt and the
         // final confirmation of its predecessor, before the two slots rotate.
-        if let prior = event.prior, let old = (last?.id == prior.id ? last : previous),
+        if retention == .full, let prior = event.prior, let old = (last?.id == prior.id ? last : previous),
            old.id == prior.id, old.conversation == cid,
            old.state != "complete", !prior.answer.isEmpty, prior.answer.utf8.count <= 4_000_000 {
             let confirmed = LocalTurn(id: old.id, site: old.site, conversation: cid,
@@ -79,16 +104,19 @@ final class LiveRecorder {
             try store.save(confirmed)
             if last?.id == old.id { last = confirmed } else { previous = confirmed }
         }
-        let detail = " · \(event.strategy ?? "-") \(event.users ?? 0)/\(event.count ?? 0)"
         switch event.status {
-        case "submitting": return "等待官网显示新提问" + detail
-        case "changed": return "会话位置变动或同文歧义，保留已保存的记录" + detail
-        case "missing": return "页面未显示提问" + detail
-        case "different": return "页面提问已变化，暂停关联" + detail
+        case "unconfirmed":
+            if retention == .curated { last = nil }
+            return "未能确认上一次提交，可能漏记。请核对官网和本地记录。"
+        case "submitting":
+            if retention == .curated { last = nil }
+            return "等待官网确认提问"
+        case "changed", "missing", "different":
+            return "页面已变化，暂时无法确认回答"
         case "turn": break
         default:
-            if let last, last.conversation == cid && last.state == "complete" { return summary(last) }
-            return "已就绪 · 只保存开启后新发送的对话"
+            if let last, last.conversation == cid { return summary(last) }
+            return "已就绪 · 只记录新提问"
         }
         guard let id = event.id, let prompt = event.prompt, let conversation = event.conversation,
               conversation == cid, local || site.permits(url), prompt.utf8.count <= 1_000_000,
@@ -97,21 +125,27 @@ final class LiveRecorder {
         if last?.id != id {
             let turn = LocalTurn(id: id, site: site.rawValue, conversation: cid,
                                  prompt: prompt, answer: nil, state: "pending")
-            try store.save(turn)
-            previous = last
+            if retention == .full {
+                try store.save(turn)
+                previous = last
+            } else {
+                let input = LocalTurn(id: id, site: site.rawValue, conversation: cid, prompt: prompt,
+                                      answer: nil, state: "question")
+                try store.save(input)
+                if retention == .questions { last = input; return summary(input) }
+            }
             last = turn
         }
         guard let saved = last, saved.conversation == cid, saved.prompt.utf8.elementsEqual(prompt.utf8)
         else { throw Failure.invalidEvent }
-        guard let text = event.answer, !text.isEmpty, saved.state != "complete" else { return summary(saved) }
+        guard retention != .questions, let text = event.answer, !text.isEmpty, !saved.finished else { return summary(saved) }
         let final = event.complete == true
         if !final && text.utf8.count <= (saved.answer?.utf8.count ?? 0) {
-            let reason = event.pending == true ? "生成中" : event.ended == true ? "复核中" : "未见结束控件"
-            return summary(saved) + " · " + reason + " " + (event.strategy ?? "")
+            return summary(saved)
         }
         let updated = LocalTurn(id: id, site: site.rawValue, conversation: cid, prompt: prompt,
                                 answer: text, state: final ? "complete" : "partial")
-        try store.save(updated)
+        if retention == .full { try store.save(updated) }
         last = updated
         return summary(updated)
     }
@@ -119,11 +153,12 @@ final class LiveRecorder {
     private enum Failure: Error { case invalidEvent }
 
     private func summary(_ turn: LocalTurn) -> String {
-        let progress = switch turn.state {
-        case "complete": "问答已保存"
-        case "partial": "已保存部分回答，尚未确认结束"
+        switch turn.state {
+        case "kept": "已保留为精选回答"
+        case "complete": retention == .curated ? "提问已存 · 回答尚未保存" : "这轮问答已保存"
+        case "partial": retention == .curated ? "提问已存 · 回答尚未完成" : "已保留部分回答"
+        case "question": "已保存提问 · 不保存回答"
         default: "提问已保存，等待回答"
         }
-        return "\(progress) · 提问 \(turn.prompt.utf8.count) 字节 · 回答 \(turn.answer?.utf8.count ?? 0) 字节"
     }
 }
