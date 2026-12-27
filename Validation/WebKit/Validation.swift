@@ -79,9 +79,9 @@ struct Validation {
         try await loadPage(http.page, url: url)
         try await loadPage(https.page, url: secure)
 
-        async let first: Void = ask(http, id: "a", prompt: "周末安排\n    徒步 ⛰️")
-        async let second: Void = ask(https, id: "b", prompt: "保留缩进\n    print(\"琥珀\")\n")
-        async let third: Void = ask(other, id: "c", prompt: "同一站点 · 独立会话")
+        async let first: String = ask(http, id: "a", prompt: "周末安排\n    徒步 ⛰️")
+        async let second: String = ask(https, id: "b", prompt: "保留缩进\n    print(\"琥珀\")\n")
+        async let third: String = ask(other, id: "c", prompt: "同一站点 · 独立会话")
         _ = try await (first, second, third)
         try require([http, https, other].allSatisfy { $0.requests.count == 1 && $0.responses.count == 1 },
                     "Parallel requests stayed in their own views")
@@ -115,10 +115,12 @@ struct Validation {
         try require(added.count == 1 && added == Set(https.responses.keys).subtracting(responses)
                     && added == Set(https.starts.keys).subtracting(starts),
                     "Only the positive control was observed after permission changes")
+        try await compareOneQuestion(http: http, https: https, other: other)
     }
 
+    @discardableResult
     static func ask(_ browser: Browser, id: String, prompt: String, stop: Bool = false,
-                    observe: Bool = true) async throws {
+                    observe: Bool = true) async throws -> String {
         let view = browser.page
         let bytes = try JSONEncoder().encode(["id": id, "prompt": prompt])
         let payload = String(decoding: bytes, as: UTF8.self)
@@ -136,13 +138,15 @@ struct Validation {
             """, arguments: ["id": id], in: nil, contentWorld: .defaultClient)
         let source = view.url?.scheme == "https" ? "HTTPS" : "Rust"
         let expected = [stop ? "stopped" : "complete", prompt, stop ? "" : "这是来自 \(source) 的独立回复。"]
-        try require(result as? [String] == expected, "\(label) rendered text and terminal state")
-        guard observe else { return }
+        guard let output = result as? [String], output.count == 3 else { throw Failure("Invalid transcript") }
+        try require(output == expected && output[1].utf8.elementsEqual(prompt.utf8), "\(label) rendered text and terminal state")
+        guard observe else { return output[2] }
         try await eventually("\(label) exact extension bytes and request ID") {
             guard let match = browser.requests.first(where: { Data($0.value.utf8) == bytes }) else { return false }
             return stop || (browser.starts[match.key] != nil && browser.responses[match.key] != nil)
         }
         print("PASS", label, "extension POST body matches all", bytes.count, "bytes")
+        return output[2]
     }
 
     static func snapshot(_ page: WKWebView) async throws {

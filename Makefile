@@ -8,7 +8,7 @@ verify: build
 build:
 	mkdir -p $(APP)/MacOS $(APP)/Resources
 	rustc --edition=2024 -D warnings Validation/Origin/main.rs -o .build/amberkeeper-origin
-	$(SWIFT) $(SWIFT_FLAGS) Validation/WebKit/*.swift -o $(APP)/MacOS/AmberKeeperValidation
+	$(SWIFT) $(SWIFT_FLAGS) Validation/WebKit/*.swift App/Browser/Site.swift App/Compare/Rehearsal.swift -o $(APP)/MacOS/AmberKeeperValidation
 	cp Validation/WebKit/Info.plist $(APP)/
 	cp -R Validation/WebKit/Extension $(APP)/Resources/
 	codesign --force --sign - .build/AmberKeeperValidation.app

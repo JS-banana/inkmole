@@ -82,6 +82,8 @@ enum PreviewGallery {
         model.trial.showExampleFailure()
         try frame(home, "failure")
         try frame(home, "failure-dark", dark: true)
+        model.trial.showExampleFailure(unknown: true)
+        try frame(home, "unconfirmed", width: 1050, height: 610)
         let empty = Workbench(mode: .preview)
         try frame(WorkbenchView(model: empty), "empty", width: 840, height: 600)
         empty.unreadable = true

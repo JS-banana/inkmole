@@ -29,7 +29,7 @@ AppKit 管理单一窗口、菜单和系统生命周期，SwiftUI 负责浏览�
 | [BrowserTab.swift](../App/Browser/BrowserTab.swift) | 站点视图、保存任务、授权弹窗、当前可精选的回答和核对动作 | 点击站点时创建。切出时保留，切回再挂入，停止留存或退出时取消观察 |
 | [Live.swift](../App/Browser/Live.swift) 与 [Live.js](../App/Browser/Live.js) | 确认提问、回答归属、结束与保存范围 | 每次开启生成独立 token，取消后拒绝迟到结果 |
 | [Compare.swift](../App/Browser/Compare.swift) | 当前官网文字与同一会话本地记录的只读核对 | 仅单次用户动作，不参与多模型投递 |
-| [Comparison.swift](../App/Compare/Comparison.swift) | 已存回答引用和不联网的同题演练 | 进程内，两者互不写库。没有真实发送接口 |
+| [Comparison.swift](../App/Compare/Comparison.swift)、[Rehearsal.swift](../App/Compare/Rehearsal.swift) | 已存回答引用和不联网的同题演练 | 进程内，两者互不写库。没有真实发送接口 |
 | [App/UI](../App/UI) | 阅读、筛选、精选、对比与官网入口 | 界面只发出用户动作，不直接执行 SQL 或推断网站成功 |
 | [Tests](../Tests) 与 [Preview](../Preview) | 行为回归与合成展示 | 独立包，测试用临时库和非持久网页；预览没有真实站点入口 |
 

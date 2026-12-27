@@ -60,6 +60,18 @@ func checkComparison() async throws {
     run.reset()
     try await Task.sleep(for: .seconds(2))
     try require(run.outcomes.isEmpty && run.request == nil, "Delayed results cannot write into a replacement draft")
+    let uncertain = Rehearsal()
+    uncertain.scenario = .unconfirmed
+    uncertain.prepare()
+    uncertain.scenario = .normal
+    uncertain.start()
+    try await Task.sleep(for: .seconds(2))
+    uncertain.retry(.deepSeek)
+    uncertain.choose(.deepSeek)
+    uncertain.follow(.deepSeek)
+    try require(uncertain.outcomes[.deepSeek] == .unconfirmed && uncertain.adopted == nil && uncertain.current === uncertain,
+                "Unknown delivery cannot be retried, chosen or continued as an answer")
+    uncertain.reset()
     for site in Site.allCases {
         try require(site.conversationURL("ok-1").map(site.permits) == true &&
                     site.conversationURL("../auth") == nil && site.conversationURL("a?token=2") == nil,

@@ -202,7 +202,11 @@ struct RehearsalView: View {
                             }.buttonStyle(ActionStyle(selected: chosen)).accessibilityAddTraits(chosen ? .isSelected : [])
                         }
                     }
-                    Toggle("模拟最后一个目标首次未送达", isOn: $trial.demonstrateFailure)
+                    Picker("最后一路的演练状态", selection: $trial.scenario) {
+                        ForEach(Rehearsal.Scenario.allCases, id: \.self) { value in
+                            Text(value.rawValue).tag(value)
+                        }
+                    }.pickerStyle(.segmented).frame(maxWidth: 500, alignment: .leading)
                 }
                 HStack {
                     Text("仅传递本次输入，不附带历史或其他站点的回答。")
@@ -278,6 +282,12 @@ private struct TrialColumn: View {
                 Text("正在接收提问…").foregroundStyle(ink.secondary)
                 Button("停止这一路") { trial.stop(site) }.buttonStyle(ActionStyle())
                     .accessibilityLabel("停止 " + site.rawValue + " 演练")
+                Spacer()
+            case .unconfirmed:
+                Label("结果未确认", systemImage: "questionmark.circle")
+                    .foregroundStyle(ink.accent)
+                Text("可能已经送达。真实发送时应先核实回执，避免重复发送或计费。此处不提供重试。")
+                    .font(.system(size: 14)).foregroundStyle(ink.secondary).lineSpacing(6)
                 Spacer()
             case .stopped, .failed:
                 Label(trial.outcomes[site] == .failed ? "未送达" : "已停止", systemImage: "exclamationmark.circle")
