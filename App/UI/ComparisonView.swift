@@ -35,7 +35,10 @@ private struct AnswerColumns<Content: View>: View {
                         ForEach(labels.indices, id: \.self) { i in Text("\(i + 1)  \(labels[i])").tag(i) }
                     }
                     .labelsHidden().pickerStyle(.segmented).padding(.horizontal, 25).padding(.top, 14)
-                    if !labels.isEmpty { column(min(current, labels.count - 1)).padding(.horizontal, 18) }
+                    if !labels.isEmpty {
+                        let index = min(current, labels.count - 1)
+                        column(index).id(index).padding(.horizontal, 18)
+                    }
                 }
             } else {
                 HStack(spacing: 0) {
@@ -92,7 +95,13 @@ struct SavedComparisonView: View {
                         .font(.system(size: 13)).foregroundStyle(ink.secondary).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 35).padding(.vertical, 15).background(ink.sidebar)
                 }
-                AnswerColumns(labels: turns.map(\.site)) { index in
+                let titles = turns.map { turn in
+                    if let position = model.history.position(of: turn) {
+                        return "\(turn.site) · 第 \(position) 轮"
+                    }
+                    return turn.site
+                }
+                AnswerColumns(labels: titles) { index in
                     let turn = turns[index]
                     VStack(alignment: .leading, spacing: 18) {
                         HStack {
@@ -161,7 +170,7 @@ struct RehearsalView: View {
             case .results:
                 if let request = trial.request {
                     SharedQuestion(text: request.question)
-                    AnswerColumns(labels: request.targets.map(\.rawValue)) { index in
+                    AnswerColumns(labels: request.targets.map(trial.label)) { index in
                         TrialColumn(trial: trial, site: request.targets[index])
                     }
                 }
@@ -178,8 +187,13 @@ struct RehearsalView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(trial.parent == nil ? "同一个问题，几种看法" : "只向 \(trial.parent?.rawValue ?? "") 追问")
                     .font(.system(size: 25, weight: .semibold))
-                Text("演练只用示例回答。改写提问后，接收端会显示收到的字节数。")
-                    .foregroundStyle(ink.secondary)
+                if let excerpt = trial.parentExcerpt {
+                    Text(verbatim: "原回答摘录 · 仅在本机供参考\n" + excerpt)
+                        .font(.system(size: 14)).lineSpacing(5).foregroundStyle(ink.secondary)
+                } else {
+                    Text("演练只用示例回答。改写提问后，接收端会显示收到的字节数。")
+                        .foregroundStyle(ink.secondary)
+                }
                 TextEditor(text: $trial.draft)
                     .font(.system(size: 16)).lineSpacing(6)
                     .scrollContentBackground(.hidden).padding(12)
@@ -209,7 +223,8 @@ struct RehearsalView: View {
                     }.pickerStyle(.segmented).frame(maxWidth: 500, alignment: .leading)
                 }
                 HStack {
-                    Text("仅传递本次输入，不附带历史或其他站点的回答。")
+                    Text(trial.parent == nil ? "仅传递本次输入，不附带历史或其他站点的回答。" :
+                         "本机只核对本次追问的字节数，不发送上方摘录。")
                         .font(.system(size: 13)).foregroundStyle(ink.secondary)
                     Spacer()
                     Button("预览发送范围") { trial.prepare() }
@@ -229,7 +244,8 @@ struct RehearsalView: View {
                 Text(verbatim: request.question).font(.system(size: 16)).lineSpacing(7)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }.padding(22).background(ink.sidebar, in: RoundedRectangle(cornerRadius: 12))
-            Text("每个目标仅收到上面的文字。未连接真实账号，不消耗模型额度，退出后不留存。")
+            Text(request.parent == nil ? "每个目标仅收到上面的文字。未连接真实账号，不消耗模型额度，退出后不留存。" :
+                 "只演练当前分支，接收端仅回显这次追问的字节数。不附带原回答或其他列的内容。")
                 .font(.system(size: 13)).foregroundStyle(ink.secondary)
             HStack {
                 Button("返回编辑") { trial.edit() }.buttonStyle(ActionStyle()).keyboardShortcut(.cancelAction)
@@ -269,10 +285,10 @@ private struct TrialColumn: View {
                 }
                 .frame(maxHeight: 176)
                 HStack {
-                    Button(trial.adopted == site ? "已选用" : "选用") { trial.choose(site) }
-                        .buttonStyle(ActionStyle(selected: trial.adopted == site))
-                        .accessibilityLabel("选用 " + site.rawValue + " 的演练回答")
                     if trial.parent == nil {
+                        Button(trial.adopted == site ? "已选用" : "选用") { trial.choose(site) }
+                            .buttonStyle(ActionStyle(selected: trial.adopted == site))
+                            .accessibilityLabel("选用 " + site.rawValue + " 的演练回答")
                         Button("只追问它") { trial.follow(site) }.buttonStyle(ActionStyle())
                             .accessibilityLabel("只向 " + site.rawValue + " 追问")
                     }
@@ -292,7 +308,8 @@ private struct TrialColumn: View {
             case .stopped, .failed:
                 Label(trial.outcomes[site] == .failed ? "未送达" : "已停止", systemImage: "exclamationmark.circle")
                     .foregroundStyle(ink.error)
-                Text("其他目标不受影响。重试只会向这一列发送原问题。")
+                Text(trial.parent == nil ? "其他目标不受影响。重试只会向这一列发送原问题。" :
+                     "重试只会向本分支发送刚才的追问。")
                     .font(.system(size: 14)).foregroundStyle(ink.secondary).lineSpacing(6)
                 Button("仅重试 \(site.rawValue)") { trial.retry(site) }.buttonStyle(ActionStyle())
                 Spacer()

@@ -166,3 +166,14 @@ function answer(reply) {
   }
   return {text, rawBytes};
 }
+
+// Match posted text to the real send, retaining the original composer whitespace.
+function matches(item, prompt) {
+  const same = text => text.replace(/\s+/g, " ").trim();
+  const expected = same(prompt);
+  const node = item.node;
+  const texts = [question(item), node.innerText, node.textContent];
+  if (texts.some(text => same(text) === expected)) return true;
+  const content = nodes(node, '[data-testid="user-message"], .whitespace-pre-wrap, .whitespace-break-spaces');
+  return content.length === 1 && same(content[0].innerText) === expected;
+}

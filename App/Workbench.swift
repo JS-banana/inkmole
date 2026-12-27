@@ -13,12 +13,19 @@ final class Workbench {
     private(set) var hits: [HistoryHit] = []
     private(set) var searching = false
     @ObservationIgnored private var lookup: Task<Void, Never>?
-    var query = "" { didSet { if query != oldValue { filterChanged() } } }
+    var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            if query.isEmpty && scope != .all { scope = .all }
+            else { filterChanged() }
+        }
+    }
     var scope: SearchScope = .all { didSet { filterChanged() } }
     var source: Site? { didSet { filterChanged() } }
     var savedOnly = false { didSet { filterChanged() } }
     var selected: String?
-    var searchPulse = 0
+    var shouldFocusSearch = false
+    private(set) var returnedTurn: String?
     var comparison = Comparison()
     let trial = Rehearsal()
     var problem: String?
@@ -55,7 +62,7 @@ final class Workbench {
     }
 
     private func filterChanged() {
-        selected = nil
+        select(nil)
         updateHits()
     }
 
@@ -90,12 +97,18 @@ final class Workbench {
     func library(search: Bool = false) {
         refresh()
         page = .history
-        if search { searchPulse += 1 }
+        shouldFocusSearch = search
+    }
+
+    func select(_ id: String?) {
+        returnedTurn = nil
+        selected = id
     }
 
     func focus(_ turn: LocalTurn) {
         clearFilters()
         selected = turn.id
+        returnedTurn = turn.id
         library()
     }
 
@@ -104,7 +117,7 @@ final class Workbench {
         guard page == .history, !results.isEmpty else { return }
         let i = results.firstIndex { $0.id == selected }
             ?? results.firstIndex { $0.thread.turns.contains { $0.id == selected } } ?? 0
-        selected = results[min(max(0, i + direction), results.count - 1)].id
+        select(results[min(max(0, i + direction), results.count - 1)].id)
     }
 
     func keep(_ turn: LocalTurn) {

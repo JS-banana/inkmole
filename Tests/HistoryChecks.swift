@@ -74,8 +74,16 @@ func checkRetention(_ rules: SiteRules) async throws {
             try require(recorder.selectable(at: link) == nil, "Input-only has no response buffer")
         } else {
             try require(recorder.selectable(at: link)?.answer == answer, "Only the current confirmed reply is selectable")
-            try require((try? recorder.keep(id: UUID().uuidString, at: link)) == nil, "Reject stale selection")
-            try recorder.keep(id: result.id, at: link)
+            _ = try await page.callAsyncJavaScript("""
+                const input = document.querySelector("textarea");
+                input.value = "这仍然是草稿";
+                input.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+                return true;
+                """, arguments: [:], in: nil, contentWorld: .page)
+            try await poll()
+            try require(recorder.selectable(at: link)?.answer == answer, "Unposted Enter cannot discard a selectable answer")
+            try require((try? await recorder.keep(id: UUID().uuidString, in: page, fixture: id)) == nil, "Reject stale selection")
+            try await recorder.keep(id: result.id, in: page, fixture: id)
             let persisted = try RecordStore(url: url).list()
             try require(persisted[0].state == "kept" && persisted[0].answer == answer && persisted[1].answer == nil,
                         "Explicit selection survives reopen without touching other turns")
@@ -94,6 +102,41 @@ func checkRetention(_ rules: SiteRules) async throws {
                     "Expired submission is visible and cannot reuse a prior success")
         recorder.stop(page)
     }
+
+    let guarded = try LiveRecorder(site: .chatGPT, rules: rules, store: store, retention: .curated)
+    func generate(_ text: String) async throws -> LocalTurn {
+        _ = try await guarded.poll(page, fixture: id)
+        _ = try await page.callAsyncJavaScript("""
+            const input = document.querySelector("textarea");
+            input.value = value;
+            input.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+            input.value = "";
+            document.querySelector("main").insertAdjacentHTML("beforeend",
+              '<div data-turn="user">' + value + '</div><div data-turn="assistant" data-is-streaming="false"><p class="markdown">Original</p></div>');
+            return true;
+            """, arguments: ["value": text], in: nil, contentWorld: .page)
+        _ = try await guarded.poll(page, fixture: id)
+        try await Task.sleep(for: .milliseconds(1350))
+        _ = try await guarded.poll(page, fixture: id)
+        _ = try await guarded.poll(page, fixture: id)
+        guard let value = guarded.selectable(at: link) else { throw NSError(domain: "Missing offer", code: 1) }
+        return value
+    }
+    let original = try await generate("上一版")
+    _ = try await page.callAsyncJavaScript("""
+        document.querySelector("main").lastChild.querySelector("p").textContent = "New version";
+        return true;
+        """, arguments: [:], in: nil, contentWorld: .page)
+    let stale: Void? = try? await guarded.keep(id: original.id, in: page, fixture: id)
+    try require(stale == nil && guarded.selectable(at: link) == nil && (try? store.list().first?.answer) == nil,
+                "Same-URL replacement rejects the old answer and leaves only the question")
+    let refreshed = try await generate("刷新页面")
+    guarded.invalidateSelection()
+    try require(guarded.selectable(at: link) == nil, "Navigation invalidates selection immediately")
+    let afterNavigation: Void? = try? await guarded.keep(id: refreshed.id, in: page, fixture: id)
+    try require(afterNavigation == nil && (try? store.list().first?.state) == "question",
+                "After reload an old confirmation cannot promote a question")
+    guarded.stop(page)
 }
 
 func checkSearchScheduling() async throws {

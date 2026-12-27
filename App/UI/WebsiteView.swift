@@ -84,9 +84,10 @@ struct WebsiteView: View {
         .alert("保留这条回答？", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
                presenting: selected) { turn in
             Button("取消", role: .cancel) {}
-            Button("保留到精选") { tab.keep(turn.id) }
+            Button("保留到精选") { Task { await tab.keep(turn.id) } }
         } message: { turn in
-            Text("将完整回答保留在本机，对应提问如下。\n\n" + String(turn.prompt.prefix(160)))
+            Text(verbatim: "将核对并保留完整回答。\n\n提问\n" + String(turn.prompt.prefix(100)) +
+                 "\n\n回答预览\n" + String((turn.answer ?? "").prefix(200)))
         }
     }
 }

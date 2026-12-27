@@ -352,5 +352,32 @@ func checkNewQuestions(rules: SiteRules) async throws {
         try await sampleWindow()
         try expect(try windowRows() == ended, "\(site) loading earlier rows cannot confirm a cloned old prompt")
         sliding.stop(view)
+
+        let active = try LiveRecorder(site: site, rules: rules, store: store)
+        func observeActive() async throws { _ = try await active.poll(view, fixture: "active") }
+        try await run("history")
+        try await observeActive()
+        try await run("draft")
+        try await run("send")
+        try await run("posted")
+        try await run("thinking")
+        try await run("partial")
+        try await observeActive()
+        try await run("draft")
+        try await run("send")
+        try await run("finish")
+        try await observeActive()
+        _ = try await view.callAsyncJavaScript("""
+            globalThis.__amberKeeperLive.candidate.at = 0;
+            return true;
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        try await Task.sleep(for: .milliseconds(1350))
+        try await observeActive()
+        let completed = try store.list(in: (site.rawValue, "active"))
+        try expect(completed.count == 1 && completed[0].answer == answer && completed[0].state == "complete",
+                   "\(site) unconfirmed gesture and timeout do not block a live answer")
+        let destination = try await active.poll(view, fixture: "other")
+        try expect(!destination.contains("漏记"), "\(site) submission warning stays in the originating conversation")
+        active.stop(view)
     }
 }

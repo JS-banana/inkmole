@@ -17,7 +17,7 @@ struct ReaderView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(thread.turns.enumerated()), id: \.element.id) { index, turn in
                             TurnView(model: model, turn: turn, index: index,
-                                     highlighted: focus == turn.id && (!model.query.isEmpty || model.savedOnly),
+                                     highlighted: focus == turn.id && (!model.query.isEmpty || model.savedOnly || model.returnedTurn == turn.id),
                                      collapsed: !unfolded.contains(turn.id),
                                      reveal: {
                                          if unfolded.remove(turn.id) == nil { unfolded.insert(turn.id) }
@@ -37,8 +37,13 @@ struct ReaderView: View {
                     if let target { scroll.scrollTo(target, anchor: .top); jump = nil }
                 }
                 .onChange(of: focus, initial: true) { _, id in
-                    if !model.query.isEmpty { unfolded.insert(id) }
+                    if !model.query.isEmpty || model.savedOnly || model.returnedTurn == id { unfolded.insert(id) }
                     scroll.scrollTo(id, anchor: .top)
+                }
+                .onChange(of: model.query) { _, value in
+                    guard !value.isEmpty else { return }
+                    unfolded.insert(focus)
+                    scroll.scrollTo(focus, anchor: .top)
                 }
             }
         }

@@ -81,8 +81,12 @@ struct HistoryView: View {
                 }
             }
         }
-        .onChange(of: model.searchPulse) { _, _ in searching = true }
-        .onAppear { if model.searchPulse > 0 { searching = true } }
+        .onChange(of: model.shouldFocusSearch, initial: true) { _, requested in
+            if requested {
+                searching = true
+                model.shouldFocusSearch = false
+            }
+        }
     }
 
     private var brand: some View {
@@ -179,7 +183,7 @@ struct HistoryView: View {
                     ForEach(hits) { hit in
                         ResultRow(hit: hit, selected: selected == hit.id, numbered: model.savedOnly || hit.term != nil, title: model.savedOnly || hit.term != nil ?
                                   hit.turn.title : hit.thread.title) {
-                            model.selected = hit.id
+                            model.select(hit.id)
                             searching = false
                         }.id(hit.id)
                     }
@@ -259,7 +263,7 @@ private struct ResultRow: View {
                     Text(!numbered ? "\(hit.thread.turns.count) 轮" :
                             "第 \((hit.thread.turns.firstIndex { $0.id == hit.turn.id } ?? 0) + 1) 轮")
                     Spacer()
-                    if hit.turn.state == "kept" {
+                    if numbered ? hit.turn.state == "kept" : hit.thread.turns.contains(where: { $0.state == "kept" }) {
                         Image(systemName: "bookmark.fill").foregroundStyle(ink.accent)
                             .accessibilityLabel("已精选")
                     }

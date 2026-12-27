@@ -47,6 +47,7 @@ final class Rehearsal {
     private(set) var outcomes: [Site: Outcome] = [:]
     private(set) var adopted: Site?
     private(set) var parent: Site?
+    private(set) var parentExcerpt: String?
     @ObservationIgnored private var jobs: [Site: Task<Void, Never>] = [:]
 
     var canPreview: Bool {
@@ -117,16 +118,29 @@ final class Rehearsal {
         adopted = site
     }
 
+    func label(for site: Site) -> String {
+        let status = switch outcomes[site] {
+        case .running: "进行中"
+        case .failed: "未送达"
+        case .unconfirmed: "未确认"
+        case .stopped: "已停止"
+        case .answered: adopted == site ? "已选用" : "已完成"
+        case nil: "等待中"
+        }
+        return site.rawValue + " · " + status
+    }
+
     private var followUps: [Site: Rehearsal] = [:]
     private var activeBranch: Site?
 
     var current: Rehearsal { activeBranch.flatMap { followUps[$0] } ?? self }
 
     func follow(_ site: Site) {
-        guard parent == nil, case .answered = outcomes[site] else { return }
+        guard parent == nil, case .answered(let reply) = outcomes[site] else { return }
         if followUps[site] == nil {
             let next = Rehearsal(receive: receive)
             next.parent = site
+            next.parentExcerpt = String(reply.prefix(160))
             next.targets = [site]
             next.draft = ""
             followUps[site] = next

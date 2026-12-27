@@ -47,7 +47,7 @@ if (session?.token !== token) {
   globalThis[key] = session;
   const stop = () => {
     const next = session.candidate;
-    if (next && Date.now() - next.at <= 30000 && (!next.from || next.from === current())) next.stopped = true;
+    if (next && !value(composer()).trim() && Date.now() - next.at <= 30000 && (!next.from || next.from === current())) next.stopped = true;
     else if (session.turn?.cid === current()) session.turn.stopped = true;
   };
   const remember = event => {
@@ -87,7 +87,7 @@ if (session?.token !== token) {
     const prior = locate().items;
     const tail = prior.at(-1);
     const questions = prior.filter(item => item.user);
-    session.unconfirmed = false;
+    session.warningFor = null;
     session.candidate = {
       prompt, at: Date.now(), from: current(), count: questions.length,
       user: questions.at(-1)?.node, reply: tail && !tail.user ? tail.node : null
@@ -99,30 +99,22 @@ if (session?.token !== token) {
 session.expires = Date.now() + 4000;
 const cid = current();
 const candidate = session.candidate;
-if (candidate && (Date.now() - candidate.at > 30000 || (candidate.from && candidate.from !== cid))) {
-  session.unconfirmed = true;
+if (session.warningFor !== cid) session.warningFor = null;
+if (candidate && candidate.from && candidate.from !== cid) session.candidate = null;
+if (session.candidate && Date.now() - candidate.at > 30000) {
+  session.warningFor = cid;
   session.candidate = null;
 }
-if (session.unconfirmed) return {status:"unconfirmed"};
+if (session.offer && (session.offer.cid !== cid || !session.offer.reply.isConnected)) session.offer = null;
 if (session.turn && session.turn.cid !== cid) session.turn = session.previous = null;
 if (session.previous?.id === priorAck) session.previous = null;
-if (!cid) return {status: session.candidate ? "submitting" : "ready"};
+const notice = () => session.candidate ? "submitting" : session.warningFor === cid ? "unconfirmed" : "ready";
 
 // Refresh the gesture listener while idle without walking the chat history.
-if (!session.candidate && !session.turn) return {status:"ready"};
+if (!cid || (!session.candidate && !session.turn)) return {status:notice()};
 const {items, strategy, pending} = snapshot();
 const last = items.findLastIndex(item => item.user);
 const user = items[last]?.node;
-// Match posted text to the real send, retaining the original composer whitespace.
-function matches(item, prompt) {
-  const same = text => text.replace(/\s+/g, " ").trim();
-  const expected = same(prompt);
-  const node = item.node;
-  const texts = [question(item), node.innerText, node.textContent];
-  if (texts.some(text => same(text) === expected)) return true;
-  const content = nodes(node, '[data-testid="user-message"], .whitespace-pre-wrap, .whitespace-break-spaces');
-  return content.length === 1 && same(content[0].innerText) === expected;
-}
 const info = {strategy, count:items.length, users:items.filter(x => x.user).length};
 // A windowed transcript can remove a question while appending another one.
 // The new bubble must follow the previous tail, never precede it. A remounted
@@ -140,6 +132,7 @@ function appended(before) {
 }
 if (session.candidate && user && appended(candidate) &&
     !value(composer()).trim() && matches(items[last], candidate.prompt)) {
+  session.offer = null;
   const old = session.turn;
   session.previous = keepPrevious && old && old.id !== ack && !old.finished && !old.stopped &&
     items[last - 2]?.node === old.node ? old : null;
@@ -147,12 +140,12 @@ if (session.candidate && user && appended(candidate) &&
                   stopped:!!candidate.stopped, lastAnswer:"", since:0};
   session.candidate = null;
 }
-if (session.candidate) return {status:"submitting", ...info};
+// An unconfirmed gesture must not interrupt the previously accepted turn.
 // A restored page cannot establish the identity of a previous submission.
 const turn = session.turn;
 if (!turn || (!session.previous && (turn.finished || turn.id === ack))) {
   session.turn = null;
-  return {status:"ready"};
+  return {status:notice()};
 }
 if (!readAnswer) {
   return {status:"turn", id:turn.id, prompt:turn.prompt, conversation:cid};
@@ -199,7 +192,10 @@ if (old && items[last - 2]?.node === old.node &&
 if (ack === turn.id || turn.finished) {
   turn.finished = true;
   turn.lastAnswer = "";
-  return {status:"ready", prior};
+  return {status:notice(), prior};
 }
 const result = last + 2 === items.length ? readReply(turn, items[last + 1], pending) : null;
-return {status:"turn", id:turn.id, prompt:turn.prompt, conversation:cid, pending, strategy, prior, ...result};
+if (result?.complete && !keepPrevious) {
+  session.offer = {cid, id:turn.id, node:turn.node, reply:turn.reply, prompt:turn.prompt};
+}
+return {status:"turn", id:turn.id, prompt:turn.prompt, conversation:cid, notice:notice(), prior, ...result};

@@ -41,6 +41,8 @@
 
 **结果未知**　[查看演练画面](images/unconfirmed.png)。如果缺少回执，不提供普通的失败重试按钮。
 
+**窄窗与追问**　[同站不同轮次](images/repeated-site.png) 和[未展开列的失败状态](images/failure-small.png) 在切换器上可见。进入[单列追问](images/branch.png)可看到来源摘录。[追问确认](images/branch-confirm.png)只列本次输入与该列，摘录仅作本机参考。
+
 ## 可执行的界面约束
 
 - 开发窗口初始 1190 × 780 pt，最小 800 × 550 pt。左栏普通宽 292 pt，窗口小于 980 pt 时宽 254 pt。正文最大宽 700 pt，保持中文阅读行长。对话页和对比台都沿用同一字阶、对齐与留白。

@@ -26,6 +26,7 @@ final class LiveRecorder {
     private let rules: SiteRules
     private let script: String
     private let store: RecordStore
+    private var documentRevision = 0
     private var last: LocalTurn?
     private var previous: LocalTurn?
 
@@ -42,6 +43,7 @@ final class LiveRecorder {
         struct Completion: Decodable { let id, answer: String }
         let prior: Completion?
         let status: String
+        let notice: String?
         let id, conversation, prompt, answer: String?
         let complete: Bool?
     }
@@ -52,12 +54,41 @@ final class LiveRecorder {
         return last
     }
 
-    func keep(id: String, at url: URL?) throws {
-        guard let value = selectable(at: url), value.id == id else { throw Failure.invalidEvent }
-        last = try store.keep(value)
+    func invalidateSelection() {
+        guard retention == .curated else { return }
+        documentRevision += 1
+        last = nil
+    }
+
+    // Revalidate in the current isolated world. Only the ID is sent to WebKit;
+    // cached answer text stays on the native side until the exact check passes.
+    func keep(id: String, in view: WKWebView, fixture: String? = nil) async throws {
+        guard retention == .curated, let saved = last, saved.id == id, saved.state == "complete",
+              let expected = saved.answer, let url = view.url, !view.isLoading,
+              let host = site.url.host else { throw Failure.invalidEvent }
+        let local = fixture != nil && url.absoluteString == "about:blank"
+        guard local || (fixture == nil && site.permits(url)), saved.conversation == (fixture ?? url.lastPathComponent)
+        else { throw Failure.invalidEvent }
+
+        let revision = documentRevision
+        let arguments: [String: Any] = [
+            "token": token, "id": id, "origin": "https://\(host)", "path": url.path, "fixture": local,
+            "site": site.rawValue, "rules": rules.fields, "conversation": saved.conversation
+        ]
+        let value = try await view.callAsyncJavaScript(pageScript("Select"), arguments: arguments,
+                                                       in: nil, contentWorld: .defaultClient)
+        try Task.checkCancellation()
+        guard revision == documentRevision, last?.id == id, last?.state == "complete" else { throw Failure.invalidEvent }
+        guard view.url == url, !view.isLoading, let visible = value as? String,
+              visible.utf8.elementsEqual(expected.utf8) else {
+            invalidateSelection()
+            throw Failure.invalidEvent
+        }
+        last = try store.keep(saved)
     }
 
     func stop(_ view: WKWebView) {
+        documentRevision += 1
         last = nil
         previous = nil
         let code = """
@@ -76,8 +107,9 @@ final class LiveRecorder {
               let host = site.url.host else { return "等待聊天页面" }
         if retention == .curated, fixture == nil, let saved = last,
            !site.permits(url) || url.lastPathComponent != saved.conversation {
-            last = nil
+            invalidateSelection()
         }
+        let revision = documentRevision
         let local = fixture != nil && url.absoluteString == "about:blank"
         guard local || (url.scheme == "https" && url.host == host && url.port == nil
                         && (url.path == site.url.path || site.permits(url))) else { return "此页不保存" }
@@ -92,7 +124,7 @@ final class LiveRecorder {
         ]
         let value = try await view.callAsyncJavaScript(script, arguments: args, in: nil, contentWorld: .defaultClient)
         try Task.checkCancellation()
-        guard view.url == url, let data = value as? [String: Any] else { return "等待聊天页面" }
+        guard documentRevision == revision, view.url == url, let data = value as? [String: Any] else { return "等待聊天页面" }
         let event = try JSONDecoder().decode(Event.self, from: JSONSerialization.data(withJSONObject: data))
         // The same poll can be the first sighting of the new prompt and the
         // final confirmation of its predecessor, before the two slots rotate.
@@ -104,13 +136,18 @@ final class LiveRecorder {
             try store.save(confirmed)
             if last?.id == old.id { last = confirmed } else { previous = confirmed }
         }
+        // An in-flight reply can still complete while an unrelated Enter
+        // remains unconfirmed. Persist it before reporting the pending gesture.
+        let progress = try apply(event, cid: cid, url: url, local: local)
+        switch event.notice ?? event.status {
+        case "unconfirmed": return "未能确认上一次提交，可能漏记。请核对官网和本地记录。"
+        case "submitting": return "等待官网确认提问"
+        default: return progress
+        }
+    }
+
+    private func apply(_ event: Event, cid: String, url: URL, local: Bool) throws -> String {
         switch event.status {
-        case "unconfirmed":
-            if retention == .curated { last = nil }
-            return "未能确认上一次提交，可能漏记。请核对官网和本地记录。"
-        case "submitting":
-            if retention == .curated { last = nil }
-            return "等待官网确认提问"
         case "changed", "missing", "different":
             return "页面已变化，暂时无法确认回答"
         case "turn": break

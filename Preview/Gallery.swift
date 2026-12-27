@@ -75,6 +75,9 @@ enum PreviewGallery {
         try frame(home, "comparison")
         try frame(home, "comparison-dark", dark: true)
         try frame(home, "comparison-small", width: 800, height: 550)
+        model.comparison = Comparison()
+        for row in turns.filter({ $0.conversation == "a" }).reversed() { model.comparison.toggle(row) }
+        try frame(home, "repeated-site", width: 800, height: 550)
         model.page = .rehearsal
         try frame(home, "draft", width: 930, height: 650)
         model.trial.prepare()
@@ -82,6 +85,13 @@ enum PreviewGallery {
         model.trial.showExampleFailure()
         try frame(home, "failure")
         try frame(home, "failure-dark", dark: true)
+        try frame(home, "failure-small", width: 800, height: 550)
+        model.trial.follow(.claude)
+        model.trial.current.draft = "改成四个字试试。"
+        try frame(home, "branch", width: 900, height: 620)
+        model.trial.current.prepare()
+        try frame(home, "branch-confirm", width: 800, height: 550)
+        model.trial.backToGroup()
         model.trial.showExampleFailure(unknown: true)
         try frame(home, "unconfirmed", width: 1050, height: 610)
         let empty = Workbench(mode: .preview)

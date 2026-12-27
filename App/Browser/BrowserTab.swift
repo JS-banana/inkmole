@@ -85,15 +85,18 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         status = "未开启本地保存"
     }
 
-    func keep(_ id: String) {
+    func keep(_ id: String) async {
         guard let recorder else { return }
         do {
-            try recorder.keep(id: id, at: view.url)
+            try await recorder.keep(id: id, in: view)
+            guard self.recorder === recorder else { return }
             selection = nil
             status = "已保留为精选回答"
             didChange()
         } catch {
-            issue = "回答已变化或写入未成功，请回到对应的会话核实。"
+            guard self.recorder === recorder else { return }
+            selection = recorder.selectable(at: view.url)
+            issue = "页面或回答已变化，或未能写入。请核对官网和本地记录。"
         }
     }
 
@@ -121,6 +124,7 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === view else { return }
+        recorder?.invalidateSelection()
         host = view.url?.host ?? "正在载入"
         selection = nil
     }
@@ -135,6 +139,8 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: any Error) {
         guard webView === view, (error as NSError).code != NSURLErrorCancelled else { return }
+        recorder?.invalidateSelection()
+        selection = nil
         issue = "官网载入失败。请确认网络，稍后再试。"
     }
 

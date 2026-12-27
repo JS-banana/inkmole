@@ -47,6 +47,8 @@ func checkComparison() async throws {
     try require(run.adopted == .chatGPT, "Only a successful response can be adopted")
     run.follow(.chatGPT)
     let branch = run.current
+    try require(branch.parentExcerpt != nil && branch.draft.isEmpty && run.label(for: .chatGPT).contains("已选用"),
+                "Follow-up references its chosen parent while the composer starts empty")
     branch.draft = "继续"
     branch.prepare()
     branch.start()
