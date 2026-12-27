@@ -1,0 +1,27 @@
+{
+  "chatGPTInputClasses": [
+    "whitespace-pre-wrap",
+    "whitespace-break-spaces"
+  ],
+  "chatGPTAnswerClasses": [
+    "markdown"
+  ],
+  "claudeAnswerClasses": [
+    "font-claude-response",
+    "standard-markdown"
+  ],
+  "deepSeekAnswerClasses": [
+    "ds-markdown"
+  ],
+  "completionLabels": [
+    "Read aloud",
+    "Good response",
+    "Feedback",
+    "Copy response",
+    "朗读"
+  ],
+  "deepSeekCompletionLabels": [
+    "Usage cost",
+    "本轮消耗额度"
+  ]
+}

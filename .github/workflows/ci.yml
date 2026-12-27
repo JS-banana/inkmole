@@ -1,0 +1,27 @@
+name: Native validation
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Record toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun swift --version
+          rustc --version
+      - name: Build site checker without opening remote pages
+        run: make sites-build SWIFT_FLAGS=-O
+      - name: Run isolated WebKit checks
+        run: make verify SWIFT_FLAGS=-O

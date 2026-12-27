@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<meta name="viewport" content="width=device-width">
+<title>AmberKeeper · 本机验证</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.55 system-ui; }
+  body { margin: 24px; }
+  header { font-size: 13px; color: light-dark(#595958, #bababe); }
+  article { margin-block: 24px; }
+  pre { white-space: pre-wrap; font: inherit; margin-block: 6px; }
+  small { color: light-dark(#595958, #bababe); }
+</style>
+<header>AmberKeeper · 本机验证</header>
+<main></main>
+<script>
+  // The page verifies the echo and renders a separate answer event. No WebKit extension APIs here.
+  async function ask(payload, stop = false) {
+    const { id, prompt } = JSON.parse(payload);
+    const article = document.createElement("article");
+    article.id = id;
+    article.innerHTML = "<small>我的消息</small><pre></pre><small>本机回复</small><pre></pre>";
+    const [question, reply] = article.querySelectorAll("pre");
+    question.textContent = prompt;
+    document.querySelector("main").append(article);
+    article.dataset.state = "pending";
+
+    const controller = new AbortController();
+    const response = await fetch("/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: payload, signal: controller.signal
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    let received = false;
+    let reads = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("Missing end event");
+      reads++;
+      buffer += value;
+      while (buffer.includes("\n\n")) {
+        const split = buffer.indexOf("\n\n");
+        const event = buffer.slice(0, split);
+        buffer = buffer.slice(split + 2);
+        const prefix = "event: answer\ndata: ";
+        if (received && event.startsWith(prefix)) {
+          reply.textContent = event.slice(prefix.length);
+          continue;
+        }
+        if (event === "data: [DONE]" && reply.textContent) {
+          article.dataset.state = "complete";
+          return reads;
+        }
+        if (event !== "data: " + payload) throw new Error("Echo mismatch");
+        received = true;
+        if (stop) {
+          controller.abort();
+          article.dataset.state = "stopped";
+          return reads;
+        }
+      }
+    }
+  }
+</script>
+</html>
