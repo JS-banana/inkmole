@@ -1,5 +1,11 @@
 # 独立原生版验收
 
+## 2026-12-29 · 账号预览构建
+
+[macOS 26.7.3 的复测](https://github.com/JS-banana/inkmole/actions/runs/52520145916/job/162495967288)通过下述 525 项测试和开发包构建。随后 Swift 6.3.3 在为 [Accounts.swift](../Preview/Accounts.swift) 的布尔值绑定生成中间代码时中止。仅在预览中改用 `@Bindable` 的可写键路径。切换仍由原有的示例空间与档案操作校验，重复选择不清空搜索，锁定后迟到的选择器更新不能重新打开示例。
+
+本机重新运行 `make snapshots` 和 11 个带 `CHECK_WINDOW=1` 的预览入口。65 张合成图、82 项应用内窗口断言和 12 组打包检查通过。个人、旅行、工作、锁定四张图与调整前字节一致。[窗口检查](../Preview/WindowReview.swift)直接写入与选择器相同的绑定。没有更改编译选项或开发版数据路径。
+
 ## 2026-12-29 · macOS 26 与 27 的网页核对
 
 [首次公开 PR](https://github.com/JS-banana/inkmole/pull/1) 的 macOS 26.7.3、Xcode 26.6、Swift 6.3.3 运行器发现合成 ChatGPT 页面核对失败。按[远端分项结果](https://github.com/JS-banana/inkmole/actions/runs/52510686705/job/162464651530)，网页可见和本机保存各一轮，回答一致，提问不一致。提问的原始文本与 `pre.innerText` 同为 63 字节，父容器为 64 字节。回答的三项值为 59、59、60，回答原来就读取正文节点。本机 macOS 27.2 上同样结构的父容器和正文长度一致。

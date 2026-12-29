@@ -11,6 +11,24 @@ final class AccountDemo {
     private(set) var second = false
     private(set) var locked = false
 
+    // Use writable key paths for both pickers. A delayed picker update must
+    // never perform the explicit reopen action on a locked workspace.
+    var workSelection: Bool {
+        get { working }
+        set {
+            guard !locked, newValue != working else { return }
+            open(work: newValue)
+        }
+    }
+
+    var travelSelection: Bool {
+        get { second }
+        set {
+            guard newValue != second else { return }
+            select(second: newValue)
+        }
+    }
+
     init() throws {
         let sharedID = UUID()
         func profiles(second: Bool) -> [AccountProfile] {
@@ -70,7 +88,7 @@ final class AccountDemo {
 }
 
 struct AccountPreview: View {
-    let demo: AccountDemo
+    @Bindable var demo: AccountDemo
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -102,14 +120,14 @@ struct AccountPreview: View {
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Picker("资料空间", selection: Binding(get: { demo.working }, set: demo.open)) {
+                    Picker("资料空间", selection: $demo.workSelection) {
                         Text("个人").tag(false)
                         Text("工作").tag(true)
                     }.pickerStyle(.segmented).fixedSize()
                     if demo.working {
                         HStack(spacing: 5) { SiteLabel(name: "ChatGPT"); Text("· 设计组") }
                     } else {
-                        Picker(selection: Binding(get: { demo.second }, set: demo.select)) {
+                        Picker(selection: $demo.travelSelection) {
                             Text("日常").tag(false)
                             Text("旅行").tag(true)
                         } label: { SiteLabel(name: "ChatGPT") }.pickerStyle(.segmented).fixedSize()

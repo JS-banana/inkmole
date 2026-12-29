@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WebKit
 
 /// Runs only in Inkmole Preview. Exercise the mounted AppKit window without
@@ -31,14 +32,25 @@ enum WindowReview {
                   window.contentMinSize == NSSize(width: 800, height: 550), "AppKit window, system controls and minimum size")
         try checkMenu(model)
         if let demo {
+            @Bindable var selection = demo
+            let travel = $selection.travelSelection
+            let work = $selection.workSelection
             model.query = "旧书店"
             try check(model.hits.count == 1 && model.browsers.isEmpty, "Only the selected sample account is visible")
-            demo.select(second: true)
-            try check(model.hits.isEmpty && model.history.rows.count == 3, "Travel withdraws the other profile's hit")
-            demo.open(work: true)
-            try check(model.query.isEmpty && model.history.rows.count == 3, "Work space resets local search")
+            work.wrappedValue = false
+            try check(model.query == "旧书店" && !work.wrappedValue, "The current space keeps the active search")
+            travel.wrappedValue = true
+            try check(travel.wrappedValue && model.hits.isEmpty && model.history.rows.count == 3,
+                      "Travel withdraws the other profile's hit")
+            work.wrappedValue = true
+            try check(work.wrappedValue && !travel.wrappedValue && model.query.isEmpty && model.history.rows.count == 3,
+                      "Work space resets local search")
             demo.lock()
             try await settle(window) { demo.locked && model.history.rows.isEmpty }
+            travel.wrappedValue = true
+            work.wrappedValue = false
+            try check(demo.locked && work.wrappedValue && !travel.wrappedValue && model.history.rows.isEmpty,
+                      "Stale picker updates cannot reopen or switch a locked sample")
             try check(model.hits.isEmpty && model.browsers.isEmpty && !canUseSearchMenu(), "Lock removes local access and disables book commands")
             return
         }
