@@ -37,6 +37,10 @@ make verify SWIFT_FLAGS=-O
 
 窗口可用 `make preview` 查看书店合成网页，`make preview-first` 查看首次选站，`make preview-small` 查看窄窗，`make preview-pair` 查看双网页，`make preview-library` 查看合成记录管理，`make preview-recap` 查看回顾，`make preview-reader` 查看阅读器基线，`make preview-study` 验证 60 段会话的[离线找回任务](workspace/README.md)。另有合成空间切换 `make preview-accounts` 和已选三份答案的最小窗口 `make preview-compact`，以及长会话 `make preview-long`。入口共用预览包，不在同一实例上切换启动参数。合成截图用 `make snapshots`。性能检查 `make measure-history` 另建临时库，运行时避免其他重负载，方法与限制见[验收](acceptance.md)。
 
+### 预格式文字的核对
+
+`make test` 和 `make test SWIFT_FLAGS=-O` 中的[网页断言](../Tests/LiveChecks.swift)分别验证三站合成页面。通过在隔离的测试文档内模拟外层布局换行，检查它不会被视为正文。去掉真实的前导空格、在正文旁增加文字或隐藏整个正文都必须核对失败。原始样本失败时只报告字段计数和是否相等，不打印消息内容。
+
 ### 可重复的原生窗口检查
 
 `make preview preview-small preview-reader preview-first preview-pair preview-accounts preview-library preview-recap preview-compact preview-long preview-study CHECK_WINDOW=1` 只运行预览包，逐个创建 AppKit 窗口并在检查后退出。实际交互仍用不带该参数的预览。不要和同一预览包的其他命令并行运行。[WindowReview](../Preview/WindowReview.swift)根据页面与原生视图尺寸确认挂载、隐藏、恢复和选区，在书店页外不会调用脚本。不发送系统键盘事件，不采集桌面或登录数据。不能据此宣称测试过真人操作、系统输入法或真实网络。

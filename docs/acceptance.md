@@ -1,5 +1,11 @@
 # 独立原生版验收
 
+## 2026-12-29 · macOS 26 与 27 的网页核对
+
+[首次公开 PR](https://github.com/JS-banana/inkmole/pull/1) 的 macOS 26.7.3、Xcode 26.6、Swift 6.3.3 运行器发现合成 ChatGPT 页面核对失败。按[远端分项结果](https://github.com/JS-banana/inkmole/actions/runs/52510686705/job/162464651530)，网页可见和本机保存各一轮，回答一致，提问不一致。提问的原始文本与 `pre.innerText` 同为 63 字节，父容器为 64 字节。回答的三项值为 59、59、60，回答原来就读取正文节点。本机 macOS 27.2 上同样结构的父容器和正文长度一致。
+
+在仅含合成资料的非持久页面模拟父容器多一个换行，旧版未通过。改为只在可见预格式块是唯一子节点时直接读它。各站新增外层换行、少一个前导空格、额外的相邻文字、隐藏块四个断言，原有多一个尾部空格的反例保留。在 macOS 27.2 上，两种构建配置各通过 525 项测试、应用构建与验签、60 项回环检查。11 个挂载窗口入口共 80 项，打包检查 12 组通过。下方 W1–W8 保留各阶段当时的结果。远端复测见 [PR 检查](https://github.com/JS-banana/inkmole/pull/1/checks)。
+
 ## 2026-12-29 · 原生工作台
 
 [联合验收与性能](#native-verification) · [查找原话](images/native/lookup-reader.png) · [两站并排](images/native/split.png) · [回顾](images/native/recap.png) · [导出演练](images/native/export.png)

@@ -84,6 +84,12 @@ func checkNewQuestions(rules: SiteRules) async throws {
                 case "indent":
                     main.firstChild.querySelector("pre").textContent = prompt.slice(1);
                     break;
+                case "prefix":
+                    main.firstChild.firstElementChild.prepend("说明");
+                    break;
+                case "conceal":
+                    main.firstChild.querySelector("pre").setAttribute("aria-hidden", "true");
+                    break;
                 case "old":
                     add(true, "old"); add(false, "old reply");
                     main.lastChild.appendChild(document.createElement("button")).setAttribute("aria-label","Read aloud");
@@ -307,10 +313,34 @@ func checkNewQuestions(rules: SiteRules) async throws {
             }
         }
         try expect(exact?.matches == true && exact?.saved == 1, "\(site) current conversation exact UTF-8")
+        // WebKit versions can disagree on the boundary of a block inside its
+        // parent. Reproduce the discrepancy in the isolated synthetic view
+        // without touching the rendered text, the saved turn or WebKit itself.
+        let boundary = try await view.callAsyncJavaScript("""
+            if (location.href !== "about:blank") return false;
+            const pre = document.querySelector("main article:first-child > div > pre");
+            const wrapper = pre.parentElement;
+            Object.defineProperty(wrapper, "innerText", {value: pre.innerText + "\\n"});
+            return wrapper.innerText.length === pre.innerText.length + 1;
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let wrapped = try await compare("verify")
+        try expect(boundary as? Bool == true && wrapped?.matches == true,
+                   "\(site) a lone preformatted message excludes its parent's layout break")
+        try await run("history")
         try await run("indent")
         let lessIndent = try await compare("verify")
         try expect(lessIndent?.prompts == 0 && lessIndent?.answers == 1 && lessIndent?.matches == false,
                    "\(site) history comparison detects one missing leading space")
+        try await run("history")
+        try await run("prefix")
+        let prefixed = try await compare("verify")
+        try expect(prefixed?.prompts == 0 && prefixed?.answers == 1 && prefixed?.matches == false,
+                   "\(site) visible text next to a preformatted block remains significant")
+        try await run("history")
+        try await run("conceal")
+        let concealed = try await compare("verify")
+        try expect(concealed?.ambiguous == true && concealed?.prompts == 0 && concealed?.matches == false,
+                   "\(site) a hidden preformatted block cannot verify a prompt")
         try await run("history")
         let fragmentTurn = LocalTurn(id: UUID().uuidString, site: site.rawValue, conversation: "stopped",
                                      prompt: prompt, answer: answer, state: "partial")
