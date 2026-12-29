@@ -81,6 +81,9 @@ func checkNewQuestions(rules: SiteRules) async throws {
                 case "edit":
                     main.lastChild.querySelector("pre").textContent = answer + " ";
                     break;
+                case "indent":
+                    main.firstChild.querySelector("pre").textContent = prompt.slice(1);
+                    break;
                 case "old":
                     add(true, "old"); add(false, "old reply");
                     main.lastChild.appendChild(document.createElement("button")).setAttribute("aria-label","Read aloud");
@@ -282,7 +285,33 @@ func checkNewQuestions(rules: SiteRules) async throws {
         let blocked = try await compare(nil)
         try expect(blocked == nil, "\(site) history checks reject unapproved URLs")
         let exact = try await compare("verify")
+        if exact?.matches != true || exact?.saved != 1 {
+            // This view only contains the two synthetic <pre> elements created above.
+            // Distinguish document structure from rendering and comparison failures.
+            // Report counts and booleans, never identifiers, message text or raw bytes.
+            if let exact {
+                print("Synthetic comparison", site.rawValue, "visible", exact.visible, "saved", exact.saved,
+                      "prompt matches", exact.prompts, "answer matches", exact.answers, "complete", exact.complete,
+                      "busy", exact.pending, "ambiguous", exact.ambiguous, "questions only", exact.questionsOnly)
+            }
+            if view.url?.absoluteString == "about:blank" {
+                let measurements = try await view.callAsyncJavaScript("""
+                    const encoder = new TextEncoder();
+                    const bytes = s => encoder.encode(s).length;
+                    return [...document.querySelectorAll("main article > div > pre")].map(pre => {
+                        const source = pre.textContent, inner = pre.innerText, outer = pre.parentElement.innerText;
+                        return [bytes(source), bytes(inner), bytes(outer), +(source === inner), +(source === outer)];
+                    });
+                    """, arguments: [:], in: nil, contentWorld: .defaultClient)
+                print("Synthetic source, pre, parent byte counts and equality", measurements as? [[Int]] ?? [])
+            }
+        }
         try expect(exact?.matches == true && exact?.saved == 1, "\(site) current conversation exact UTF-8")
+        try await run("indent")
+        let lessIndent = try await compare("verify")
+        try expect(lessIndent?.prompts == 0 && lessIndent?.answers == 1 && lessIndent?.matches == false,
+                   "\(site) history comparison detects one missing leading space")
+        try await run("history")
         let fragmentTurn = LocalTurn(id: UUID().uuidString, site: site.rawValue, conversation: "stopped",
                                      prompt: prompt, answer: answer, state: "partial")
         try store.save(fragmentTurn)
