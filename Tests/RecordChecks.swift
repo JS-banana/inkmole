@@ -147,7 +147,7 @@ func checkLibraryProtection() throws {
                 "S01 reject a symlink even if it points at the original library")
     try files.removeItem(at: folder)
     let replacement = try RecordStore.create(at: url)
-    try require((try? store.list()) == nil && (try? store.keep(turn)) == nil && (try? replacement.list()) == [],
+    try require((try? store.checkAccess()) == nil && (try? store.list()) == nil && (try? store.keep(turn)) == nil && (try? replacement.list()) == [],
                 "S01 a replaced file cannot take over an open handle")
     let original = try RecordStore(url: moved.appending(path: "Records.sqlite"))
     try require(try original.list() == [turn], "S01 original rows survive loss, replacement and lock conflicts")

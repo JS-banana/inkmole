@@ -21,6 +21,12 @@ function messageText(node) {
   // Accessible speaker labels and controls are outside the message, even when
   // the layout puts them in the same list item. Preserve all text inside it.
   const skip = 'button, [role="button"], [role="toolbar"], [aria-hidden=true], [hidden], .sr-only,' + reasoning;
+  // Some WebKit versions add a layout break to a wrapper's innerText. Read
+  // the lone visible pre itself. Even a text sibling rules out this shortcut.
+  const only = node.childNodes.length === 1 ? node.firstElementChild : null;
+  if (only?.localName === "pre") {
+    return !only.matches(skip) && visible(only) ? messageText(only) : "";
+  }
   if (node.matches("ol,ul")) {
     const start = node.start || 1;
     return Array.from(node.children).filter(el => el.tagName === "LI" && visible(el))

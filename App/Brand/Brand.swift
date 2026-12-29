@@ -6,6 +6,23 @@ enum Brand {
     static let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? product
     static let icon = Bundle.main.url(forResource: "Inkmole", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
 
+    /// Resolve only the approved local files. Website and history strings never become paths.
+    static let marks: [Site: NSImage] = {
+        var images: [Site: NSImage] = [:]
+        for site in Site.allCases {
+            let file = switch site {
+            case .chatGPT: ("chatgpt", "svg")
+            case .claude: ("claude", "png")
+            case .deepSeek: ("deepseek", "png")
+            }
+            guard let url = Bundle.main.url(forResource: file.0, withExtension: file.1),
+                  let image = NSImage(contentsOf: url), image.isValid else { continue }
+            image.isTemplate = site == .chatGPT
+            images[site] = image
+        }
+        return images
+    }()
+
     static func text(_ key: String) -> String {
         Bundle.main.localizedString(forKey: key, value: nil, table: "Brand")
     }

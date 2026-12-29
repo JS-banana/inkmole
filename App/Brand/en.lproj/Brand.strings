@@ -1,5 +1,5 @@
 "product" = "Inkmole";
-"summary" = "Search and bookmark your AI chats";
+"summary" = "Chat with AI services in one window and keep conversations on this Mac.";
 "about" = "About %@";
 "hide" = "Hide %@";
 "quit" = "Quit %@";
@@ -23,3 +23,8 @@
 "next" = "Next Search Result";
 "previous" = "Previous Search Result";
 "sidebar" = "Toggle Sidebar";
+"settings" = "Settings…";
+"back" = "Back";
+"reload" = "Reload Website";
+"pair" = "Show Two Websites…";
+"endPair" = "End Side by Side";

@@ -1,6 +1,8 @@
 # Inkmole 原生交互设计
 
-**2026-12-29 用户定稿，待原生实施。** 以[离线参考](workspace/README.md)的「顶栏 + 组合」为准。以下画面使用虚构对话。窗口外的布局、标志对照、边界着色和演示控件不进入产品。工程进度只看[路线图](plan.md)。下半页保留 12 月 27 日原生实现作为回归基线，冲突处以本节为目标。
+**2026-12-29 用户定稿。** 以[离线参考](workspace/README.md)的「顶栏 + 组合」为准。以下画面使用虚构对话。窗口外的布局、标志对照、边界着色和演示控件不进入产品。工程进度只看[路线图](plan.md)。下半页保留 12 月 27 日原生实现作为回归基线，冲突处以本节为目标。
+
+原生实现可对照[首次选站](images/native/start.png)、[聊天](images/native/chat.png)、[深色窄窗](images/native/chat-small.png)。`make snapshots` 的内容区图不带系统窗口控制钮。下方 workspace 图片仍为设计参考。
 
 ## 聊天窗口
 
@@ -21,6 +23,8 @@
 
 平时保留简短而明确的范围，如「问答」「仅提问」「选留」「不保存」。设置和当前页进入[同一份四档选择](images/workspace/options.png)。选择与确认分开，取消不改动。暂停是临时动作，不删除记录或覆盖长期选择。不设置全局默认或“常用范围”预选，应用层只管暂停全部及解除。身份异常和写入失败优先于成功提示，不仅用颜色。当前范围、上一轮实际结果、网站是否仍在生成分别说明。恢复规则以[身份](data/identity.md)和[生命周期](data/lifecycle.md)为准。
 
+原生内容区对照　[集中设置](images/native/settings.png) · [四档选择](images/native/scope.png) · [单独与全局暂停](images/native/paused.png)。
+
 ## 聊天时查原话
 
 [![网页保留在左，本机只读参照在右](images/workspace/reading.png)](images/workspace/reading.png)
@@ -30,7 +34,11 @@
 3. 空间不足时[临时用主区读原文](images/workspace/search-compact.png)，明确“返回哪个网页”。保持网页实例可恢复。主动“回原站”是另一个操作，按来源和可见范围复核，并在可能替换网页时提示草稿、进行中任务和未选正文的风险。
 4. 以 1190 × 780 和 800 × 550 pt 为必查窗口。在 48 pt 宿主栏、320 pt 查找栏的[离屏测量](workspace/viewport/results.csv)中，固定 232 CSS px 站内导航下，宽窗正文余 638 px，窄窗仅余 248 px。样机查找切换点 970 CSS px 只作参考。原生实现按可用宽度与键盘可达性验证，不能假定官网会收起导航。
 
+原生渲染对照　[右侧结果](images/native/lookup.png) · [Claude 第 2 轮](images/native/lookup-reader.png) · [窄窗临时阅读](images/native/lookup-small.png) · [本机记录](images/native/bookshop.png)。
+
 ## 双网页与本机资料
+
+原生渲染对照　[双网页](images/native/split.png) · [深色与单侧暂停](images/native/split-dark.png) · [同一对网页缩窄后](images/native/split-small.png)。1080 pt 为原生并排门槛，目的是让每列保留约 540 pt 供网页布局。真实官网是否收起自己的导航由各站决定。
 
 - **[双网页](images/workspace/split.png)**　选第二站后两个官网独立输入、滚动和生成，各列原生栏分别显示来源、档案与范围。焦点仅决定操作目标，保存与核对都绑定具体来源。结束并排回到最后交互的页面。窄到输入不可用时退回单页切换，两个实例仍保留。不默认三站同屏。查找和双页不强行挤在同一窗口。与[已有回答对照、同题演练](comparison.md)分开。
 - **[记录](images/workspace/library.png)**　书本或 ⌘0 打开本机资料。默认跨站会话列表，支持按已存提问、回答、站点、精选筛选，命中定位到具体轮次。标题优先，列表用小标志与站名，详情只在来源处标一次。保留未确认、部分和未保存的区别。[深色窄窗](images/workspace/library-dark.png)也要能查看原文和退出。导出与可逆移除遵守[资料合同](data/lifecycle.md)。
@@ -39,9 +47,17 @@
 
 ---
 
+### 原生回顾 · 合成示例
+
+[问答时间线](images/native/recap.png) · [只看我说的](images/native/recap-mine.png) · [窄窗增强对比](images/native/recap-small.png) · [后记编辑](images/native/note.png) · [返回 Claude 第 3 轮](images/native/recap-origin.png)。不向旧库补归属和时间。
+
+### 原生资料管理 · 合成演练
+
+[本机记录](images/native/bookshop.png)的左栏提供全部可见会话的导出和[废纸篓](images/native/trash.png)。右侧只针对当前会话。更多回答操作可[单独移除回答](images/native/removed-answer.png)。[恢复会话](images/native/restored-thread.png)后，另行移除的回答仍待单独恢复。导出对照见[默认仅提问](images/native/export.png)和[仅助手的 JSONL](images/native/export-answers.png)。
+
 ## 原生开发版基线 · 2026-12-27
 
-下方为当时的 SwiftUI [合成资料](../Preview/Gallery.swift)和旧版选择。原生截图由 `make snapshots` 生成，展示的是实际开发进度。旧版的中文品牌、站点占位符、首页和入口位置不再作为新设计依据。
+下方为当时的 SwiftUI [合成资料](../Preview/Gallery.swift)和旧版选择。当时的截图保留用于回归。现在运行 `make snapshots` 会渲染新版界面。旧版的中文品牌、站点占位符、首页和入口位置不再作为新设计依据。
 
 ## 旧版阅读入口与对照
 
@@ -114,9 +130,9 @@
 
 [锁定示例](images/locked.png)只撤下内容与可执行入口，重新打开不需要真实口令。选择空间时重置搜索、比较和分支，不带走前一空间的档案或待选回答。以上均为手写示例，无法验证真实主体证明或资料加密。
 
-## 尚未上线的正式数据管理
+## 合成演练与正式资料管理的区别
 
-下一步的[账号切换、登录变化与安全暂停](data/identity.md)和[资料设置、移除回答、清理与恢复](data/lifecycle.md)是交互文案与实现合同。尚未在真实界面上线。原生改造保留阅读器的定位和状态区分。遇到身份不确定时优先展示暂停原因，不能让旧成功提示掩盖风险。四种构建的显示名迁移见[品牌规范](naming.md)。
+[账号切换、登录变化与安全暂停](data/identity.md)和[资料设置、移除回答、清理与恢复](data/lifecycle.md)分别记录已实现的合成路径和正式方案。阅读器保留原轮定位和状态区分。身份不确定时先展示暂停原因。实际资料不开放删除与导出。四种构建的名称与素材见[品牌规范](naming.md)。
 
 ## 后续走查
 

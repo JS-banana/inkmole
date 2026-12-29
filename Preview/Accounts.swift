@@ -11,6 +11,24 @@ final class AccountDemo {
     private(set) var second = false
     private(set) var locked = false
 
+    // Use writable key paths for both pickers. A delayed picker update must
+    // never perform the explicit reopen action on a locked workspace.
+    var workSelection: Bool {
+        get { working }
+        set {
+            guard !locked, newValue != working else { return }
+            open(work: newValue)
+        }
+    }
+
+    var travelSelection: Bool {
+        get { second }
+        set {
+            guard newValue != second else { return }
+            select(second: newValue)
+        }
+    }
+
     init() throws {
         let sharedID = UUID()
         func profiles(second: Bool) -> [AccountProfile] {
@@ -70,7 +88,7 @@ final class AccountDemo {
 }
 
 struct AccountPreview: View {
-    let demo: AccountDemo
+    @Bindable var demo: AccountDemo
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -101,25 +119,27 @@ struct AccountPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 0) {
-                HStack(spacing: 18) {
-                    Label("隔离演示", systemImage: "person.2").fontWeight(.medium)
-                    Picker("资料空间", selection: Binding(get: { demo.working }, set: demo.open)) {
+                HStack(spacing: 12) {
+                    Picker("资料空间", selection: $demo.workSelection) {
                         Text("个人").tag(false)
                         Text("工作").tag(true)
                     }.pickerStyle(.segmented).fixedSize()
                     if demo.working {
-                        Text("ChatGPT · 设计组")
+                        HStack(spacing: 5) { SiteLabel(name: "ChatGPT"); Text("· 设计组") }
                     } else {
-                        Picker("ChatGPT", selection: Binding(get: { demo.second }, set: demo.select)) {
+                        Picker(selection: $demo.travelSelection) {
                             Text("日常").tag(false)
                             Text("旅行").tag(true)
-                        }.pickerStyle(.segmented).fixedSize()
+                        } label: { SiteLabel(name: "ChatGPT") }.pickerStyle(.segmented).fixedSize()
                     }
-                    Text(demo.working ? "Claude · 项目组" : "Claude · 阅读").foregroundStyle(ink.secondary)
+                    HStack(spacing: 5) {
+                        SiteLabel(name: "Claude")
+                        Text(demo.working ? "· 项目组" : "· 阅读")
+                    }.foregroundStyle(ink.secondary)
                     Spacer(minLength: 0)
                     Button { demo.lock() } label: { Label("锁定示例", systemImage: "lock") }
                 }
-                .font(.system(size: 13)).padding(.horizontal, 18).frame(height: 48)
+                .font(.system(size: 13)).padding(.leading, 96).padding(.trailing, 14).frame(height: 48)
                 Divider()
                 WorkbenchView(model: demo.model)
             }

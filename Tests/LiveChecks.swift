@@ -81,6 +81,15 @@ func checkNewQuestions(rules: SiteRules) async throws {
                 case "edit":
                     main.lastChild.querySelector("pre").textContent = answer + " ";
                     break;
+                case "indent":
+                    main.firstChild.querySelector("pre").textContent = prompt.slice(1);
+                    break;
+                case "prefix":
+                    main.firstChild.firstElementChild.prepend("说明");
+                    break;
+                case "conceal":
+                    main.firstChild.querySelector("pre").setAttribute("aria-hidden", "true");
+                    break;
                 case "old":
                     add(true, "old"); add(false, "old reply");
                     main.lastChild.appendChild(document.createElement("button")).setAttribute("aria-label","Read aloud");
@@ -282,7 +291,57 @@ func checkNewQuestions(rules: SiteRules) async throws {
         let blocked = try await compare(nil)
         try expect(blocked == nil, "\(site) history checks reject unapproved URLs")
         let exact = try await compare("verify")
+        if exact?.matches != true || exact?.saved != 1 {
+            // This view only contains the two synthetic <pre> elements created above.
+            // Distinguish document structure from rendering and comparison failures.
+            // Report counts and booleans, never identifiers, message text or raw bytes.
+            if let exact {
+                print("Synthetic comparison", site.rawValue, "visible", exact.visible, "saved", exact.saved,
+                      "prompt matches", exact.prompts, "answer matches", exact.answers, "complete", exact.complete,
+                      "busy", exact.pending, "ambiguous", exact.ambiguous, "questions only", exact.questionsOnly)
+            }
+            if view.url?.absoluteString == "about:blank" {
+                let measurements = try await view.callAsyncJavaScript("""
+                    const encoder = new TextEncoder();
+                    const bytes = s => encoder.encode(s).length;
+                    return [...document.querySelectorAll("main article > div > pre")].map(pre => {
+                        const source = pre.textContent, inner = pre.innerText, outer = pre.parentElement.innerText;
+                        return [bytes(source), bytes(inner), bytes(outer), +(source === inner), +(source === outer)];
+                    });
+                    """, arguments: [:], in: nil, contentWorld: .defaultClient)
+                print("Synthetic source, pre, parent byte counts and equality", measurements as? [[Int]] ?? [])
+            }
+        }
         try expect(exact?.matches == true && exact?.saved == 1, "\(site) current conversation exact UTF-8")
+        // WebKit versions can disagree on the boundary of a block inside its
+        // parent. Reproduce the discrepancy in the isolated synthetic view
+        // without touching the rendered text, the saved turn or WebKit itself.
+        let boundary = try await view.callAsyncJavaScript("""
+            if (location.href !== "about:blank") return false;
+            const pre = document.querySelector("main article:first-child > div > pre");
+            const wrapper = pre.parentElement;
+            Object.defineProperty(wrapper, "innerText", {value: pre.innerText + "\\n"});
+            return wrapper.innerText.length === pre.innerText.length + 1;
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let wrapped = try await compare("verify")
+        try expect(boundary as? Bool == true && wrapped?.matches == true,
+                   "\(site) a lone preformatted message excludes its parent's layout break")
+        try await run("history")
+        try await run("indent")
+        let lessIndent = try await compare("verify")
+        try expect(lessIndent?.prompts == 0 && lessIndent?.answers == 1 && lessIndent?.matches == false,
+                   "\(site) history comparison detects one missing leading space")
+        try await run("history")
+        try await run("prefix")
+        let prefixed = try await compare("verify")
+        try expect(prefixed?.prompts == 0 && prefixed?.answers == 1 && prefixed?.matches == false,
+                   "\(site) visible text next to a preformatted block remains significant")
+        try await run("history")
+        try await run("conceal")
+        let concealed = try await compare("verify")
+        try expect(concealed?.ambiguous == true && concealed?.prompts == 0 && concealed?.matches == false,
+                   "\(site) a hidden preformatted block cannot verify a prompt")
+        try await run("history")
         let fragmentTurn = LocalTurn(id: UUID().uuidString, site: site.rawValue, conversation: "stopped",
                                      prompt: prompt, answer: answer, state: "partial")
         try store.save(fragmentTurn)
@@ -446,13 +505,14 @@ func checkAccountEvents() async throws {
     let next = try library.submit(f.prompt, eventID: UUID(), on: current)
     try require(next.turn != old.turn && next.answerVersion != old.answerVersion,
                 "I03 a repeated question gets a new submission and answer version")
-    model.page = .browser(.claude)
+    model.currentSite = .claude
+    model.page = .web
     try library.receive("甲的部分", complete: false, revision: 2, for: next)
     try require((try? library.receive("更早但更长的回执", complete: true, revision: 1, for: next)) == nil &&
                 (try? library.receive("短", complete: true, revision: 3, for: next)) == nil,
                 "I03 receipt ordering and progress cannot be inferred from length alone")
     try library.receive("甲的部分及尾段", complete: true, revision: 4, for: next)
-    try require(model.page == .browser(.claude) && model.history.rows[0].reference == next.turn &&
+    try require(model.page == .web && model.currentSite == .claude && model.history.rows[0].reference == next.turn &&
                 model.history.rows[0].answer == "甲的部分及尾段" && library.isCurrent(c) &&
                 (try? library.comparisonRows(in: c)) == [f.rows[4]],
                 "I06 authorized A completes while C stays in front and C comparison stays local")

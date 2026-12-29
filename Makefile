@@ -2,6 +2,7 @@ SWIFT := xcrun swiftc -swift-version 6 -target $(shell uname -m)-apple-macosx15.
 CORE := $(wildcard App/Library/*.swift App/Browser/*.swift App/Compare/*.swift App/Brand/*.swift)
 MAC := $(CORE) $(wildcard App/*.swift App/UI/*.swift)
 BROWSER_ASSETS := $(wildcard App/Browser/*.js) App/Browser/Rules.json
+SAMPLE_ASSETS := Preview/Bookshop.html docs/workspace/sample/bookshop.png
 ICON := .build/Brand/Inkmole.icns
 MAC_APP := .build/Inkmole Dev.app
 PREVIEW := .build/Inkmole Preview.app
@@ -33,17 +34,17 @@ define bundle
 	codesign --verify --strict "$(1)"
 endef
 
-.PHONY: test-build test check-brand check-isolation measure-history app-build app preview-build preview preview-accounts preview-compact preview-long snapshots sites-build sites records
+.PHONY: test-build test check-brand check-isolation measure-history app-build app preview-build preview preview-reader preview-study preview-small preview-library preview-recap preview-pair preview-first preview-accounts preview-compact preview-long snapshots sites-build sites records
 test-build: icons
-	$(call bundle,$(TEST),Tests,$(CORE) App/Workbench.swift App/UI/*.swift Preview/LongThread.swift Tests/*.swift,Tests/Check.js)
+	$(call bundle,$(TEST),Tests,-D TESTING $(CORE) App/Workbench.swift App/UI/*.swift Preview/LongThread.swift Preview/Bookshop.swift Preview/SearchStudy.swift Tests/*.swift,Tests/Check.js $(SAMPLE_ASSETS))
 
 test: test-build
 	"$(TEST)/Contents/MacOS/InkmoleTests"
 
 check-brand: test-build
-	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(en)' --check-brand Inkmole
-	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(zh-Hans)' --check-brand 小矿灯
-	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(zh-Hant)' --check-brand 小矿灯
+	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(en)' --check-brand en
+	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(zh-Hans)' --check-brand zh-Hans
+	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(zh-Hant)' --check-brand zh-Hant
 
 check-isolation: test-build
 	"$(TEST)/Contents/MacOS/InkmoleTests" --check-isolation
@@ -76,22 +77,66 @@ records: app-build
 
 preview-build: icons
 	$(call require-closed,com.amberkeeper.macos.preview,请先退出当前预览版。)
-	$(call bundle,$(PREVIEW),Preview,-D PREVIEW $(MAC) Preview/*.swift)
+	$(call bundle,$(PREVIEW),Preview,-D PREVIEW $(MAC) Preview/*.swift,$(SAMPLE_ASSETS))
+
+# CHECK_WINDOW=1 runs a finite, in-process check of the mounted sample and exits.
+define open-preview
+	$(if $(filter 1,$(CHECK_WINDOW)),"$(PREVIEW)/Contents/MacOS/InkmolePreview" --check-window $(1),open "$(PREVIEW)" $(if $(1),--args $(1)))
+endef
 
 preview: preview-build
-	open "$(PREVIEW)"
+	$(call open-preview)
+
+preview-study: preview-build
+	$(call open-preview,--study)
+
+preview-reader: preview-build
+	$(call open-preview,--reader)
+
+preview-first: preview-build
+	$(call open-preview,--first-use)
+
+preview-library: preview-build
+	$(call open-preview,--library)
+
+preview-recap: preview-build
+	$(call open-preview,--recap)
+
+preview-pair: preview-build
+	$(call open-preview,--pair)
+
+preview-small: preview-build
+	$(call open-preview,--compact)
 
 preview-accounts: preview-build
-	open "$(PREVIEW)" --args --accounts
+	$(call open-preview,--accounts)
 
 preview-compact: preview-build
-	open "$(PREVIEW)" --args --compact --compare
+	$(call open-preview,--compact --compare)
 
 preview-long: preview-build
-	open "$(PREVIEW)" --args --compact --long-thread
+	$(call open-preview,--compact --long-thread)
 
 snapshots: preview-build
 	"$(PREVIEW)/Contents/MacOS/InkmolePreview" -AppleLanguages '(zh-Hans)' --snapshots .build/Previews
 
 sites-build: test app-build
 sites: app
+
+# Inspect the four already-built channels, including an alternate MAC_APP if in use.
+.PHONY: check-bundles
+check-bundles:
+	bash Tests/CheckBundles.sh "$(MAC_APP)" "$(PREVIEW)" "$(TEST)" "$(VERIFY_APP)"
+
+.PHONY: measure-workspace
+WORKSPACE_SECONDS ?= 15
+WORKSPACE_RUNS ?= 1
+measure-workspace: SWIFT_FLAGS := -O
+measure-workspace: preview-build
+	/usr/bin/python3 Validation/Workspace/measure.py "$(PREVIEW)/Contents/MacOS/InkmolePreview" $(WORKSPACE_SECONDS) $(WORKSPACE_RUNS)
+
+.PHONY: check-residence
+RESIDENCE_SECONDS ?= 120
+check-residence: SWIFT_FLAGS := -O
+check-residence: test-build
+	"$(TEST)/Contents/MacOS/InkmoleTests" --check-residence $(RESIDENCE_SECONDS)

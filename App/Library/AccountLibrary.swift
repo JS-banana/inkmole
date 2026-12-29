@@ -4,12 +4,17 @@ import Foundation
 @MainActor
 final class AccountLibrary {
     enum Failure: Error { case invalidProfile, invalidRecord, stale, denied, conflict }
-    enum Change { case space, profile(Site), authority(Site), records }
+    enum Change { case space, profile(Site), authority(Site), records, visibility(ConversationKey) }
 
+    // Restricted to the in-memory owner. Tests can fail a capture before any mutation.
+    private let allowCapture: () -> Bool
     private let profiles: [ProfileKey: AccountProfile]
     private var space: SpaceKey?
     private var active: [Site: ProfileKey] = [:]
     private var records: [LocalTurn]
+    private var trash = Trash()
+    private var sessions: [ConversationKey: UUID] = [:]
+    private(set) var revision = UUID()
     private var pages: [Site: PageContext] = [:]
     private var captures: [TurnReference: Submission] = [:]
     private var events: [UUID: TurnReference] = [:]
@@ -17,7 +22,8 @@ final class AccountLibrary {
     private var cancellations: [Site: () -> Void] = [:]
     var onChange: ((Change) -> Void)?
 
-    init(profiles: [AccountProfile], sample: [LocalTurn] = []) throws {
+    init(profiles: [AccountProfile], sample: [LocalTurn] = [], allowCapture: @escaping () -> Bool = { true }) throws {
+        self.allowCapture = allowCapture
         var registry: [ProfileKey: AccountProfile] = [:]
         var environments = Set(Site.allCases.map(\.profileID))
         for profile in profiles {
@@ -33,11 +39,17 @@ final class AccountLibrary {
         }
         self.profiles = registry
         records = sample
+        for row in sample where sessions[row.key] == nil { sessions[row.key] = UUID() }
     }
 
     private var scope: ReadScope { space.map { .profiles($0, active) } ?? .locked }
-    var history: History { space == nil ? History([]) : History(records, scope: scope) }
+    var history: History { space == nil ? History([]) : History(trash.project(records), scope: scope) }
     func selected(_ site: Site) -> ProfileKey? { active[site] }
+
+    private func notify(_ change: Change) {
+        revision = UUID()
+        onChange?(change)
+    }
 
     func unlock(_ target: SpaceKey, selecting owners: [ProfileKey]) throws {
         // Even an unsuccessful space transition must leave the prior grants unusable.
@@ -53,14 +65,14 @@ final class AccountLibrary {
         guard !selection.isEmpty else { lock(); throw Failure.invalidProfile }
         space = target
         active = selection
-        onChange?(.space)
+        notify(.space)
     }
 
     func lock() {
         revokeAll()
         space = nil
         active.removeAll()
-        onChange?(.space)
+        notify(.space)
     }
 
     func select(_ owner: ProfileKey) throws {
@@ -68,14 +80,14 @@ final class AccountLibrary {
         guard active[owner.site] != owner else { return }
         revoke(owner.site)
         active[owner.site] = owner
-        onChange?(.profile(owner.site))
+        notify(.profile(owner.site))
     }
 
     func mark(_ row: LocalTurn, kept: Bool) throws {
-        guard scope.includes(row.key), row.answer != nil, row.state == (kept ? "complete" : "kept"),
+        guard scope.includes(row.key), !trash.hides(row.reference), row.answer != nil, row.state == (kept ? "complete" : "kept"),
               let index = records.firstIndex(of: row) else { throw Failure.stale }
         records[index] = row.updating(answer: row.answer, state: kept ? "kept" : "complete")
-        onChange?(.records)
+        notify(.records)
     }
 
     // The native host issues each context. A fresh nonce, even on a round trip to the same
@@ -98,13 +110,13 @@ final class AccountLibrary {
               active[owner.site] == owner, owner.space == space else { throw Failure.invalidProfile }
         revoke(owner.site)
         guard let key = key(owner, url) else {
-            onChange?(.authority(owner.site))
+            notify(.authority(owner.site))
             throw Failure.denied
         }
         let context = PageContext(owner: owner, environment: environment, viewID: UUID(),
                                   identity: status(profile, evidence), conversation: key)
         pages[owner.site] = context
-        onChange?(.authority(owner.site))
+        notify(.authority(owner.site))
         return context
     }
 
@@ -112,7 +124,7 @@ final class AccountLibrary {
         guard pages[old.owner.site] == old else { throw Failure.stale }
         guard let next = key(old.owner, url) else {
             revoke(old.owner.site)
-            onChange?(.authority(old.owner.site))
+            notify(.authority(old.owner.site))
             throw Failure.denied
         }
         var page = old
@@ -135,7 +147,7 @@ final class AccountLibrary {
     }
 
     func authorize(_ policy: Retention, on old: PageContext) throws -> PageContext {
-        guard isCurrent(old) else { throw Failure.denied }
+        guard isCurrent(old), policy == .off || !trash.hides(old.conversation) else { throw Failure.denied }
         guard old.policy != policy else { return old }
         var page = old
         page.policy = policy
@@ -158,7 +170,7 @@ final class AccountLibrary {
         let site = page.owner.site
         revoke(site)
         pages[site] = page
-        onChange?(.authority(site))
+        notify(.authority(site))
         return page
     }
 
@@ -169,14 +181,14 @@ final class AccountLibrary {
     func status(for site: Site) -> IdentityStatus? { pages[site]?.identity }
 
     func observe(_ page: PageContext, cancel: @escaping () -> Void) throws {
-        guard isCurrent(page), page.policy != .off, cancellations[page.owner.site] == nil else { throw Failure.denied }
+        guard isCurrent(page), !trash.hides(page.conversation), page.policy != .off, cancellations[page.owner.site] == nil else { throw Failure.denied }
         cancellations[page.owner.site] = cancel
     }
 
     func detach(_ site: Site, viewID: UUID) {
         guard pages[site]?.viewID == viewID else { return }
         revoke(site)
-        onChange?(.authority(site))
+        notify(.authority(site))
     }
 
     private func revoke(_ site: Site) {
@@ -190,13 +202,13 @@ final class AccountLibrary {
 
     /// No observation permission is implied by browsing or by a successful local query.
     func comparisonRows(in page: PageContext) throws -> [LocalTurn] {
-        guard isCurrent(page) else { throw Failure.denied }
-        return records.filter { $0.key == page.conversation }
+        guard isCurrent(page), !trash.hides(page.conversation) else { throw Failure.denied }
+        return trash.project(records.filter { $0.key == page.conversation })
     }
 
     func destination(_ conversation: ConversationKey, on page: PageContext) -> URL? {
         guard isCurrent(page), case let .account(owner, route) = conversation.origin,
-              owner == page.owner, scope.includes(conversation), records.contains(where: { $0.key == conversation })
+              owner == page.owner, scope.includes(conversation), !trash.hides(conversation), records.contains(where: { $0.key == conversation })
         else { return nil }
         return owner.site.conversationURL(conversation.remote, route: route)
     }
@@ -212,7 +224,7 @@ extension AccountLibrary {
 
     /// Save a confirmed new question once, independently of any matching text or remote ID.
     func submit(_ prompt: String, eventID: UUID, on page: PageContext, localID: UUID = UUID()) throws -> Submission {
-        guard isCurrent(page), page.policy != .off, !prompt.isEmpty, prompt.utf8.count <= 1_000_000 else {
+        guard allowCapture(), isCurrent(page), !trash.hides(page.conversation), page.policy != .off, !prompt.isEmpty, prompt.utf8.count <= 1_000_000 else {
             throw Failure.denied
         }
         if let existing = events[eventID] {
@@ -226,10 +238,11 @@ extension AccountLibrary {
                             answer: nil, state: page.policy == .full ? "pending" : "question", origin: key.origin)
         guard !records.contains(where: { $0.reference == row.reference }) else { throw Failure.conflict }
         let ticket = Submission(page: page, eventID: eventID, turn: row.reference)
+        if sessions[key] == nil { sessions[key] = UUID() }
         records.insert(row, at: 0)
         captures[row.reference] = ticket
         events[eventID] = row.reference
-        onChange?(.records)
+        notify(.records)
         return ticket
     }
 
@@ -242,7 +255,7 @@ extension AccountLibrary {
               (row.answer?.utf8.count ?? 0) <= answer.utf8.count else { throw Failure.conflict }
         records[index] = row.updating(answer: answer, state: complete ? "complete" : "partial")
         revisions[ticket.turn] = revision
-        onChange?(.records)
+        notify(.records)
     }
 
     /// Only the native selection path calls this after re-checking the page and the exact bytes.
@@ -257,15 +270,89 @@ extension AccountLibrary {
         }
         let kept = row.updating(answer: answer, state: "kept")
         records[index] = kept
-        onChange?(.records)
+        notify(.records)
         return kept
     }
 
     private func writableIndex(_ ticket: Submission, answer: String) throws -> Int {
-        guard isCurrent(ticket.page), captures[ticket.turn] == ticket,
+        guard allowCapture(), isCurrent(ticket.page), !trash.hides(ticket.turn), captures[ticket.turn] == ticket,
               ticket.turn.conversation == ticket.page.conversation,
               !answer.isEmpty, answer.utf8.count <= 4_000_000,
               let index = records.firstIndex(where: { $0.reference == ticket.turn }) else { throw Failure.stale }
         return index
     }
+}
+
+extension AccountLibrary {
+    var trashItems: [TrashItem] { trash.visible(in: scope, revision: revision) }
+
+    func localSession(_ key: ConversationKey) -> UUID? {
+        scope.includes(key) && !trash.hides(key) ? sessions[key] : nil
+    }
+
+    func inTrash(_ key: ConversationKey) -> Bool { scope.includes(key) && trash.hides(key) }
+
+    func requestRemoval(_ target: RemovalTarget) -> RemovalRequest? {
+        let key = target.key
+        guard scope.includes(key), !trash.hides(key), let thread = history.thread(key) else { return nil }
+        switch target {
+        case .conversation: return RemovalRequest(target: target, revision: revision, count: thread.turns.count)
+        case .answer(let id):
+            guard let row = thread.turns.first(where: { $0.reference == id }), row.answer != nil else { return nil }
+            return RemovalRequest(target: target, revision: revision, count: 1)
+        }
+    }
+
+    func moveToTrash(_ request: RemovalRequest) throws {
+        guard request.revision == revision, let fresh = requestRemoval(request.target),
+              fresh.count == request.count else { throw Failure.stale }
+        // No await between the mask, revocation, and notification. Cancellation
+        // callbacks see the new visibility before any late receipt can be applied.
+        trash.insert(request)
+        visibilityChanged(request.target.key)
+    }
+
+    func restore(_ item: TrashItem) throws {
+        guard item.revision == revision, trashItems.contains(where: { $0.id == item.id && $0.target == item.target })
+        else { throw Failure.stale }
+        trash.restore(item)
+        visibilityChanged(item.target.key)
+    }
+
+    private func visibilityChanged(_ key: ConversationKey) {
+        if case let .account(owner, _) = key.origin, var page = pages[owner.site], page.conversation == key {
+            revoke(owner.site)
+            page.policy = .off
+            page.policyEpoch = UUID()
+            pages[owner.site] = page
+        }
+        notify(.visibility(key))
+    }
+
+    /// A visibility change may renew only a disabled context of the same document.
+    /// It cannot attest a different login, owner, environment or navigation.
+    func disabledContext(after old: PageContext) -> PageContext? {
+        guard let current = pages[old.owner.site], current.policy == .off, isCurrent(current),
+              current.owner == old.owner, current.environment == old.environment,
+              current.viewID == old.viewID, current.document == old.document,
+              current.bindingEpoch == old.bindingEpoch, current.conversation == old.conversation else { return nil }
+        return current
+    }
+
+    #if TESTING
+    /// Disposable reconstruction for L06. There is no permanent deletion command in the app.
+    func afterClearingSampleTrash() throws -> AccountLibrary {
+        guard let space else { throw Failure.denied }
+        let surviving = records.compactMap { row -> LocalTurn? in
+            guard scope.includes(row.key) else { return row }
+            if trash.hides(row.key) { return nil }
+            return trash.hides(row.reference) ? row.updating(answer: nil, state: "question") : row
+        }
+        let next = try AccountLibrary(profiles: Array(profiles.values), sample: surviving)
+        for row in surviving { next.sessions[row.key] = sessions[row.key] }
+        try next.unlock(space, selecting: Array(active.values))
+        lock()
+        return next
+    }
+    #endif
 }

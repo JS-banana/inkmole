@@ -51,6 +51,42 @@ enum PreviewGallery {
             print("Rendered", name)
         }
 
+        let settings = try Bookshop.make()
+        let policy = Palette(dark: false, strong: false)
+        try frame(RecordSettings(model: settings).environment(\.ink, policy), "settings", width: 476, height: 375)
+        let rule = settings.recording[.claude]
+        try frame(RuleEditor(rule: rule, edit: rule.edit, close: {}).environment(\.ink, policy),
+                  "scope", width: 476, height: 444)
+        rule.pause()
+        settings.recording.pauseAll()
+        let night = Palette(dark: true, strong: true)
+        try frame(RecordSettings(model: settings).environment(\.ink, night), "paused", width: 476, height: 375, dark: true)
+        try frame(NoteEditor(model: settings, edit: settings.recap.edit).environment(\.ink, policy),
+                  "note", width: 492, height: 330)
+        settings.close()
+        let management = try Bookshop.make()
+        defer { management.close() }
+        let thread = management.history.rows[0].key
+        management.beginExport(thread)
+        guard let request = management.exportRequest else { throw Failure.render }
+        try frame(ExportSheet(model: management, request: request).environment(\.ink, policy)
+                      .frame(width: 548, height: 472).background(policy.chrome),
+                  "export", width: 548, height: 472)
+        let json = ExportChoice(target: .visible, role: .answers, format: .jsonl)
+        try frame(ExportSheet(model: management, request: request, initial: json).environment(\.ink, night)
+                      .frame(width: 548, height: 472).background(night.chrome),
+                  "export-answers", width: 548, height: 472, dark: true)
+        management.exportRequest = nil
+        let target = management.history.rows.first { $0.conversation == "weekend" }!
+        for item in [RemovalTarget.answer(target.reference), .conversation(thread)] {
+            management.askRemoval(item)
+            guard let ticket = management.requestRemoval else { throw Failure.render }
+            management.confirmRemoval(ticket)
+        }
+        try frame(TrashSheet(model: management).environment(\.ink, policy)
+                      .frame(width: 504, height: 396).background(policy.chrome),
+                  "trash", width: 504, height: 396)
+
         let demo = try AccountDemo()
         try frame(AccountPreview(demo: demo), "personal", width: 1000, height: 620)
         demo.select(second: true)
@@ -68,6 +104,7 @@ enum PreviewGallery {
         try frame(home, "reader-small", width: 800, height: 550)
         try frame(WorkbenchView(model: model, forceContrast: true), "contrast", width: 890, height: 610)
         try frame(WorkbenchView(model: model, forceContrast: true), "contrast-dark", width: 800, height: 550, dark: true)
+        try frame(ServiceSamples(), "service-marks", width: 500, height: 264)
         try frame(IconSizes(), "icons", width: 470, height: 200)
         try frame(OutlineProposal(rows: turns), "outline")
         model.query = "雨"
@@ -192,6 +229,22 @@ private struct IconSizes: View {
                 }
                 .foregroundStyle(ink.text).padding(.horizontal, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(ink.sidebar)
+            }
+        }
+    }
+}
+
+private struct ServiceSamples: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<4) { i in
+                let ink = Palette(dark: !i.isMultiple(of: 2), strong: i > 1)
+                HStack(spacing: 22) {
+                    ServiceSwitcher(current: .chatGPT, second: i < 2 ? nil : .claude, status: { _ in "不保存" }) { _ in }
+                    ForEach(Site.allCases, id: \.self) { site in SiteLabel(name: site.rawValue) }
+                }
+                .foregroundStyle(ink.text).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ink.chrome).environment(\.ink, ink)
             }
         }
     }

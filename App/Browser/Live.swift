@@ -5,14 +5,14 @@ nonisolated enum Retention: String, CaseIterable, Sendable {
     case off = "不保存"
     case questions = "只存提问"
     case curated = "提问与精选"
-    case full = "完整问答"
+    case full = "问答文字"
 
     var description: String {
         switch self {
         case .off: "不记录新的提问或回答。"
         case .questions: "只保留已发送的提问，不读取回答正文。"
         case .curated: "自动保存提问。最新完整回答可在下一次发送或离开会话前手动精选。"
-        case .full: "保存提问和可见的回答正文。未生成完的内容会标为部分回答。"
+        case .full: "保留之后的提问和能确认的回答文字，不含图片或附件。"
         }
     }
 }
@@ -55,6 +55,28 @@ final class LiveRecorder {
     private var last: LocalTurn?
     private var previous: LocalTurn?
     private var sourcePath: String?
+    private(set) var generating = false
+    private(set) var needsAttention = false
+    private(set) var awakened = false
+
+    /// A receipt carries no text. A complete curated candidate is still just a saved question.
+    enum Receipt: String {
+        case question = "上轮仅保存了提问"
+        case fragment = "上轮保留了部分回答"
+        case complete = "上轮问答文字已保存"
+        case kept = "上轮回答已精选"
+    }
+
+    var receipt: Receipt? {
+        guard let last else { return nil }
+        if last.state == "kept" { return .kept }
+        guard retention == .full else { return .question }
+        switch last.state {
+        case "complete": return .complete
+        case "partial": return .fragment
+        default: return .question
+        }
+    }
 
     init(site: Site, rules: SiteRules, store: RecordStore, retention: Retention = .full) throws {
         guard retention != .off else { throw Failure.invalidEvent }
@@ -99,7 +121,7 @@ final class LiveRecorder {
         let status: String
         let notice: String?
         let id, conversation, prompt, answer: String?
-        let complete: Bool?
+        let complete, generating, awakened: Bool?
     }
 
     func selectable(at url: URL?) -> LocalTurn? {
@@ -117,6 +139,8 @@ final class LiveRecorder {
         if let boundView { removeListener(from: boundView) }
         token = UUID().uuidString
         sourcePath = nil
+        generating = false
+        needsAttention = false
         last = nil
         previous = nil
         receipts.removeAll()
@@ -178,7 +202,8 @@ final class LiveRecorder {
         }
     }
 
-    func poll(_ view: WKWebView, fixture: String? = nil) async throws -> String {
+    func poll(_ view: WKWebView, fixture: String? = nil, waitWhenIdle: Bool = false) async throws -> String {
+        awakened = false
         guard !stopped else { return "未开启本地保存" }
         guard destination.allows(view, fixture: fixture), !hasBoundView || boundView === view else { throw Failure.invalidEvent }
         if !hasBoundView { boundView = view; hasBoundView = true }
@@ -191,7 +216,7 @@ final class LiveRecorder {
         let local = fixture != nil && url.absoluteString == "about:blank"
         guard local || (fixture == nil && url.scheme == "https" && url.host == host && url.port == nil &&
                         url.user == nil && url.password == nil &&
-                        (url.path == site.url.path || site.permits(url))) else { return "此页不保存" }
+                        (url.path == site.url.path || site.permits(url))) else { needsAttention = true; return "此页不保存" }
         if !local && site.permits(url) { sourcePath = url.path }
 
         let cid = fixture ?? url.lastPathComponent
@@ -200,7 +225,7 @@ final class LiveRecorder {
         let nextID = UUID().uuidString
         let args: [String: Any] = [
             "home": site.url.path, "origin": "https://\(host)", "path": url.path, "fixture": local, "site": site.rawValue,
-            "keepPrevious": retention == .full, "readAnswer": retention != .questions,
+            "waitWhenIdle": waitWhenIdle, "keepPrevious": retention == .full, "readAnswer": retention != .questions,
             "rules": rules.fields, "token": token, "conversation": fixture ?? "",
             "priorAck": previous.flatMap { $0.state == "complete" ? $0.id : nil } ?? "",
             "nextID": nextID, "ack": last.flatMap { $0.finished || $0.state == "question" ? $0.id : nil } ?? ""
@@ -210,6 +235,9 @@ final class LiveRecorder {
         guard sequence == pollRevision, documentRevision == revision, !view.isLoading, view.url == url,
               destination.allows(view, fixture: fixture), let data = value as? [String: Any] else { return "等待聊天页面" }
         let event = try JSONDecoder().decode(Event.self, from: JSONSerialization.data(withJSONObject: data))
+        awakened = event.awakened == true
+        generating = event.generating == true
+        needsAttention = event.notice == "unconfirmed" || ["changed", "missing", "different", "unconfirmed"].contains(event.status)
         // The same poll can be the first sighting of the new prompt and the
         // final confirmation of its predecessor, before the two slots rotate.
         if retention == .full, let prior = event.prior, let old = (last?.id == prior.id ? last : previous),
@@ -236,7 +264,7 @@ final class LiveRecorder {
         case "turn": break
         default:
             if let last, last.conversation == cid { return summary(last) }
-            return "已就绪 · 只记录新提问"
+            return "已就绪 · 从下一次提交开始"
         }
         guard let id = event.id, let prompt = event.prompt, let conversation = event.conversation,
               conversation == cid, local || site.permits(url), prompt.utf8.count <= 1_000_000,

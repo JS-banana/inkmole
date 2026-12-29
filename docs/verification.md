@@ -35,7 +35,36 @@ make verify SWIFT_FLAGS=-O
 
 `make check-isolation` 运行合成账号、空间、网页文档、代次、复制与旧库打开保护的快速子集。`make test` 才包含完整的旧记录、损坏样本、多语言检索与网页回归。两者均不访问真实官网。另有 `make check-brand` 逐进程切换语言检查名称和资源。实际回环仍单独使用本页的 `make verify` 命令。重新编译同一测试包前先等上一条命令退出。
 
-界面入口分别为普通 `make preview`、合成空间切换 `make preview-accounts` 和已选三份答案的最小窗口 `make preview-compact`，以及长会话 `make preview-long`。入口共用预览包，不在同一实例上切换启动参数。合成截图用 `make snapshots`。性能检查 `make measure-history` 另建临时库，运行时避免其他重负载，方法与限制见[验收](acceptance.md)。
+窗口可用 `make preview` 查看书店合成网页，`make preview-first` 查看首次选站，`make preview-small` 查看窄窗，`make preview-pair` 查看双网页，`make preview-library` 查看合成记录管理，`make preview-recap` 查看回顾，`make preview-reader` 查看阅读器基线，`make preview-study` 验证 60 段会话的[离线找回任务](workspace/README.md)。另有合成空间切换 `make preview-accounts` 和已选三份答案的最小窗口 `make preview-compact`，以及长会话 `make preview-long`。入口共用预览包，不在同一实例上切换启动参数。合成截图用 `make snapshots`。性能检查 `make measure-history` 另建临时库，运行时避免其他重负载，方法与限制见[验收](acceptance.md)。
+
+### 预格式文字的核对
+
+`make test` 和 `make test SWIFT_FLAGS=-O` 中的[网页断言](../Tests/LiveChecks.swift)分别验证三站合成页面。通过在隔离的测试文档内模拟外层布局换行，检查它不会被视为正文。去掉真实的前导空格、在正文旁增加文字或隐藏整个正文都必须核对失败。原始样本失败时只报告字段计数和是否相等，不打印消息内容。
+
+### 可重复的原生窗口检查
+
+`make preview preview-small preview-reader preview-first preview-pair preview-accounts preview-library preview-recap preview-compact preview-long preview-study CHECK_WINDOW=1` 只运行预览包，逐个创建 AppKit 窗口并在检查后退出。实际交互仍用不带该参数的预览。不要和同一预览包的其他命令并行运行。[WindowReview](../Preview/WindowReview.swift)根据页面与原生视图尺寸确认挂载、隐藏、恢复和选区，在书店页外不会调用脚本。不发送系统键盘事件，不采集桌面或登录数据。不能据此宣称测试过真人操作、系统输入法或真实网络。
+
+`make measure-history` 的 FEED 项从已打开的原句柄开始，分别计首次同步调用、完整快照和连续 30 次无变化刷新。1 ms 采样的最大间隔含线程调度，只估计主执行器让出机会。SQL、投影、位图和查询是不同测量，不能相加当作冷启动。
+
+### 隐藏页面驻留
+
+`make check-residence` 独立运行 Tests 包的[驻留检查](../Tests/BookshopChecks.swift)，默认 120 秒，也可指定 `RESIDENCE_SECONDS`，范围 5 到 3600 秒。不打开交互预览或真实官网。三个非持久网页挂载在不可见的 AppKit 窗口，ChatGPT 和 Claude 处于后台，DeepSeek 仅浏览。静置期间测试本身不读取网页。结束后立即切页提交三条虚构文字，核对原页面身份、已有记录顺序和三种不同的保存结果。不代表跨系统睡眠恢复、真实登录、长期备份或断电测试。
+
+### 工作台负载
+
+退出预览后运行 `make measure-workspace`。默认每个组合一轮、空闲 15 秒。用 `make measure-workspace WORKSPACE_SECONDS=15 WORKSPACE_RUNS=3` 交替检查两种保存状态。测量期间不要并行启动其他构建或预览。它使用[预览专用测量代码](../Preview/WorkspaceMeasure.swift)和[本机采样脚本](../Validation/Workspace/measure.py)，不访问开发库或真实官网。
+
+| 项目 | 口径 |
+| --- | --- |
+| 首个可输入时刻 | 每个场景重新启动进程，从发起启动到 1190 × 780 pt 窗口中首个本机页面达到预期尺寸、文档载入并通过输入复写与还原。只测 DOM 可写性，不代表输入法、用户击键或真实网站等待 |
+| 场景组成 | 单页为 ChatGPT。三站驻留依次访问三页后返回第一站。并排为 ChatGPT 与 Claude。查找停在右侧 Claude 第 2 轮。关闭保存组全部停存，示例组依次为问答文字、仅提问、不保存 |
+| 切换与检索 | 三站驻留后切换 30 次，检查原输入节点、可见性、尺寸和可写性。查找组交替查两个词共 30 次，只有 14 轮，另用 `make measure-history` 测大库 |
+| 绘制 | 在已挂载窗口做五次原生内容区 1× 位图和可见 WebKit 快照，中位数分别报告。双页依次取两份网页快照。不能当作 GPU 实际上屏帧耗时 |
+| 空闲 | 绘制后等 3 秒再取样。CPU 按单核 100% 计，RSS 单位 MiB。只比较本次预览及其启动后出现、两次采样都存在且退出后消失的 WebKit 辅助进程，无法核实时不报合计。进程归属是差量估计，RSS 可能重复计算共享页。轮询频率为当前全部网页观察合计。空闲区间与约定相差超过 0.75 秒，或整次系统时间与单调时间相差超过 1 秒时标为 DISCARD，最多重试两次 |
+| 闲置后提交 | 在空闲计时结束后只向同一非持久书店页提交虚构内容。三站组先回到一份之前隐藏的网页。关闭保存的页面应没有观察器，本机条数不变。开启的页面核对原文、会话归属和部分或完成状态。resumeCapture 是本组最慢一站的提问可见等待，未计入空闲 CPU |
+
+[连续任务](../Tests/BookshopChecks.swift)在同一份书店资料上串起输入选区、跨站查询、并排、生成与暂停、回顾、选用、移除、导出、恢复及锁定。实际可见结果与仍需真人的步骤见[验收](acceptance.md)。
 
 ## 可选的 Electron 对照
 
