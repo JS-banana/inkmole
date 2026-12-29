@@ -9,7 +9,7 @@ func checkNewQuestions(rules: SiteRules) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let url = directory.appending(path: "Records.sqlite")
     defer { try? FileManager.default.removeItem(at: directory) }
-    let store = try RecordStore(url: url)
+    let store = try RecordStore.create(at: url)
     let prompt = "  晚安 \(UUID().uuidString)\n\n    print(\"☕\")"
     let answer = "答复 \(UUID().uuidString)\n包含标点。"
     try expect(Site.claude.permits(URL(string: "https://claude.ai/chat/test-1")!)
@@ -247,17 +247,17 @@ func checkNewQuestions(rules: SiteRules) async throws {
         let immediate = try store.list()
         try expect(immediate.count == count + 4 && immediate.first?.state == "partial",
                    "\(site) stop before the first poll belongs to the newly posted turn")
-        recorder.stop(view)
+        recorder.stop()
         try await run("draft")
         try await run("send")
         try await run("posted")
         try await observe()
         try expect(try store.list().count == count + 4, "Disabled interval cannot become a new local turn")
-        recorder.stop(view)
+        recorder.stop()
         let duplicate = try LiveRecorder(site: site, rules: rules, store: store)
         _ = try await duplicate.poll(view, fixture: "conversation")
         try expect(try store.list().first?.state == "partial", "Ambiguous repeated prompt never repaired by position")
-        duplicate.stop(view)
+        duplicate.stop()
 
         let previous = LocalTurn(id: UUID().uuidString, site: site.rawValue, conversation: "recover",
                                  prompt: "old", answer: nil, state: "pending")
@@ -269,7 +269,7 @@ func checkNewQuestions(rules: SiteRules) async throws {
         let recovered = try store.list()
         try expect(recovered.first?.id == previous.id && recovered.first?.answer == nil
                    && recovered.count == count + 5, "Reopening never attaches an old answer by text alone")
-        repair.stop(view)
+        repair.stop()
 
         let snapshot = try store.list()
         func compare(_ id: String?) async throws -> PageComparison? {
@@ -351,7 +351,7 @@ func checkNewQuestions(rules: SiteRules) async throws {
         try await run("prepend")
         try await sampleWindow()
         try expect(try windowRows() == ended, "\(site) loading earlier rows cannot confirm a cloned old prompt")
-        sliding.stop(view)
+        sliding.stop()
 
         let active = try LiveRecorder(site: site, rules: rules, store: store)
         func observeActive() async throws { _ = try await active.poll(view, fixture: "active") }
@@ -378,6 +378,142 @@ func checkNewQuestions(rules: SiteRules) async throws {
                    "\(site) unconfirmed gesture and timeout do not block a live answer")
         let destination = try await active.poll(view, fixture: "other")
         try expect(!destination.contains("漏记"), "\(site) submission warning stays in the originating conversation")
-        active.stop(view)
+        active.stop()
     }
+}
+
+func checkStoppedObserver(_ rules: SiteRules) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try RecordStore.create(at: directory.appending(path: "Records.sqlite"))
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let view = WKWebView(frame: .zero, configuration: config)
+    view.loadHTMLString("<main></main>", baseURL: nil)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while view.isLoading && .now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+    let old = try LiveRecorder(site: .chatGPT, rules: rules, store: store)
+    _ = try await old.poll(view, fixture: "shared")
+    old.stop()
+    let late = try await old.poll(view, fixture: "shared")
+    let installed = try await view.callAsyncJavaScript("return !!globalThis.__amberKeeperLive",
+        arguments: [:], in: nil, contentWorld: .defaultClient)
+    try require(late == "未开启本地保存" && installed as? Bool == false, "I07 revoked observer cannot reinstall its listener")
+}
+
+func checkAccountEvents() async throws {
+    let f = AccountSample()
+    let library = try f.library()
+    let model = Workbench(isolated: library)
+    defer { model.close() }
+    let url = Site.chatGPT.conversationURL("shared")!
+    func connect(_ profile: AccountProfile) throws -> AccountLibrary.PageContext {
+        let page = try library.attach(profile.key, environment: profile.dataStoreID,
+                                      at: profile.key.site.conversationURL("shared")!, evidence: profile.principal)
+        return try library.authorize(.full, on: page)
+    }
+    let first = try connect(f.a)
+    let c = try connect(f.c)
+    let event = UUID()
+    let old = try library.submit(f.prompt, eventID: event, on: first)
+    let replay = try library.submit(f.prompt, eventID: event, on: first)
+    try require(old == replay && model.history.rows.count == 4 &&
+                (try? library.submit(f.prompt.precomposedStringWithCanonicalMapping, eventID: event, on: first)) == nil,
+                "I01 an event is idempotent only with its original context and exact prompt bytes")
+    try library.receive("已存片段", complete: false, revision: 1, for: old)
+    let partial = model.history.rows[0]
+    let late = HeldResult()
+    defer { late.release() }
+    let delayed = Task {
+        await late.holdFirst()
+        return (try? library.receive("已存片段的迟到正文", complete: true, revision: 2, for: old)) != nil
+    }
+    try await late.waitUntilHeld()
+    try library.select(f.b.key)
+    let b = try connect(f.b)
+    let before = model.history.rows
+    try require(!library.isCurrent(first) && library.isCurrent(c) &&
+                (try? library.submit(f.prompt, eventID: event, on: b)) == nil &&
+                (try? library.receive("串号回执", complete: true, revision: 2, for: old)) == nil &&
+                model.history.rows == before, "I03 an A callback and event replay cannot write through B")
+    try library.select(f.a.key)
+    let current = try connect(f.a)
+    late.release()
+    let written = await delayed.value
+    try require(!written && model.history.rows[0] == partial && partial.state == "partial" &&
+                current.viewID != first.viewID && current.bindingEpoch != first.bindingEpoch,
+                "I03 A to B to A cannot revive a delayed final answer or replace a committed fragment")
+    let next = try library.submit(f.prompt, eventID: UUID(), on: current)
+    try require(next.turn != old.turn && next.answerVersion != old.answerVersion,
+                "I03 a repeated question gets a new submission and answer version")
+    model.page = .browser(.claude)
+    try library.receive("甲的部分", complete: false, revision: 2, for: next)
+    try require((try? library.receive("更早但更长的回执", complete: true, revision: 1, for: next)) == nil &&
+                (try? library.receive("短", complete: true, revision: 3, for: next)) == nil,
+                "I03 receipt ordering and progress cannot be inferred from length alone")
+    try library.receive("甲的部分及尾段", complete: true, revision: 4, for: next)
+    try require(model.page == .browser(.claude) && model.history.rows[0].reference == next.turn &&
+                model.history.rows[0].answer == "甲的部分及尾段" && library.isCurrent(c) &&
+                (try? library.comparisonRows(in: c)) == [f.rows[4]],
+                "I06 authorized A completes while C stays in front and C comparison stays local")
+    let receipt = try library.submit(f.prompt, eventID: UUID(), on: current)
+    let questions = try library.authorize(.questions, on: current)
+    let promptOnly = try library.submit(f.prompt, eventID: UUID(), on: questions)
+    let allowed = model.history.rows
+    let restored = try library.authorize(.full, on: questions)
+    try require((try? library.receive("越权正文", complete: true, revision: 1, for: promptOnly)) == nil &&
+                (try? library.receive("迟到正文", complete: true, revision: 1, for: receipt)) == nil &&
+                (try? library.submit(f.prompt, eventID: UUID(), on: current)) == nil &&
+                model.history.rows == allowed && model.history.rows[0].answer == nil,
+                "I07 neither downgrade nor upgrade retroactively permits an old write or body")
+    model.toggleComparison(model.history.rows[0])
+    try require(model.comparison.ids.isEmpty, "I07 question-only records cannot enter comparison")
+    let fresh = try library.submit(f.prompt, eventID: UUID(), on: restored)
+    try library.receive("新授权的回答", complete: true, revision: 1, for: fresh)
+    try require(model.history.rows.first?.answer == "新授权的回答" &&
+                (try? library.receive("覆盖完成正文", complete: true, revision: 2, for: fresh)) == nil,
+                "I07 new authorization only accepts a new submission, completed versions are sealed")
+
+    let link = f.rows[0].key
+    try require(library.destination(link, on: restored) == url &&
+                library.destination(f.rows[1].key, on: restored) == nil &&
+                library.destination(f.rows[5].key, on: restored) == nil &&
+                library.destination(ConversationKey(site: link.site, remote: link.remote), on: restored) == nil,
+                "I05 resume checks the owned conversation, never the current site or an unlinked route")
+    let uc = URL(string: "https://chatgpt.com/uc/shared")!
+    let alternate = try library.navigate(restored, to: uc)
+    let verifiedUC = try library.identify(alternate, evidence: f.a.principal)
+    let captureUC = try library.authorize(.full, on: verifiedUC)
+    let alternateSubmission = try library.submit("同号不同路由", eventID: UUID(), on: captureUC)
+    try require((try? library.comparisonRows(in: captureUC).count) == 1 &&
+                library.destination(alternateSubmission.turn.conversation, on: captureUC) == uc &&
+                library.destination(link, on: captureUC) == url && !library.isCurrent(restored),
+                "I05 ChatGPT /c/ and /uc/ use different threads and restore the original route")
+    let unknown = try library.identify(captureUC, evidence: nil)
+    try require(unknown.identity == .unknown && model.problem == unknown.identity.explanation &&
+                library.destination(link, on: restored) == nil && library.destination(link, on: unknown) == nil &&
+                (try? library.authorize(.curated, on: unknown)) == nil &&
+                (try? library.comparisonRows(in: unknown)) == nil && !model.history.rows.isEmpty,
+                "I05 unknown subject disables linkage and capture, with a reason and offline access")
+    let wrongOrg = AccountPrincipal(subject: f.a.principal.subject, organization: UUID())
+    let changed = try library.identify(unknown, evidence: wrongOrg)
+    let wrongAccount = try library.identify(changed, evidence: f.b.principal)
+    try require(changed.identity == .changed && wrongAccount.identity == .changed &&
+                library.destination(link, on: wrongAccount) == nil && (try? library.authorize(.full, on: changed)) == nil,
+                "I05 same URL with a different subject or organization never resumes the old conversation")
+    let signedIn = try library.identify(wrongAccount, evidence: f.a.principal)
+    let reloaded = try library.navigate(signedIn, to: url)
+    try require(signedIn.policy == .off && signedIn.bindingEpoch != restored.bindingEpoch &&
+                signedIn.viewID == reloaded.viewID && signedIn.document != reloaded.document &&
+                reloaded.identity == .unknown && !library.isCurrent(signedIn) &&
+                (try? library.identify(signedIn, evidence: f.a.principal)) == nil &&
+                (try? library.attach(f.a.key, environment: f.b.dataStoreID, at: url, evidence: f.a.principal)) == nil,
+                "I05 login, document and container are independent, stale proof cannot reauthorize")
+    let verified = try library.identify(reloaded, evidence: f.a.principal)
+    try require((try? library.navigate(verified, to: URL(string: "https://example.invalid/c/shared")!)) == nil &&
+                !library.isCurrent(verified) && library.isCurrent(c), "I05 unsupported navigation revokes only its source")
+    let cross = try library.submit("丙", eventID: UUID(), on: c)
+    try library.unlock(f.work, selecting: [f.other.key])
+    try require((try? library.receive("迟到", complete: true, revision: 1, for: cross)) == nil &&
+                model.history.rows == [f.rows[5]], "I04 switching spaces revokes all channels even if local keys are reused")
 }

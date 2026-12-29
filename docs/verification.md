@@ -2,7 +2,7 @@
 
 真实站点的进度与结论单列在[官网实测](sites.md)。原生产品新增同题投递回环，具体边界与计数见[独立版验收](acceptance.md)。
 
-**实验结论**　受控实验支持以 Swift + WKWebView 继续原生路线。受控页面下已能区分账号环境、观察请求原文和读取渲染内容。尚无证据证明通用的响应正文访问，也没有证据要求生产版必须引入 Rust。后续原生开发已进入正式数据边界设计，当前进度见[开发计划](plan.md)。
+**实验结论**　受控实验支持以 Swift + WKWebView 继续原生路线。受控页面下已能区分账号环境、观察请求原文和读取渲染内容。尚无证据证明通用的响应正文访问，也没有证据要求生产版必须引入 Rust。新窗口另有[非持久 WKWebView 视口样本](workspace/README.md)，不能替代这些回环。当前进度见[实施路线](plan.md)。
 
 ## 复现
 
@@ -30,6 +30,12 @@ make verify SWIFT_FLAGS=-O
 | 授权 | 撤销站点权限后发一条，再恢复并发送对照消息。新增的请求、响应开始、完成事件只对应恢复后的对照 | 撤权只约束 Web 扩展。测试宿主仍可读合成 DOM，产品关闭保存必须同时控制所有写入路径 |
 
 验证只处理本机自有内容。HTTPS 源使用一次性证书，宿主仅对本次回环主机、端口和证书执行信任验证。WebKit 的扩展权限支持独立于代理配置的请求事件。相关公开接口见 [Web 扩展控制器](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller)、[Safari 18.4 修复记录](https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes) 与 [WebKit 代理配置](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/proxyconfigurations-cdc1)。
+
+## 当前应用的隔离检查
+
+`make check-isolation` 运行合成账号、空间、网页文档、代次、复制与旧库打开保护的快速子集。`make test` 才包含完整的旧记录、损坏样本、多语言检索与网页回归。两者均不访问真实官网。另有 `make check-brand` 逐进程切换语言检查名称和资源。实际回环仍单独使用本页的 `make verify` 命令。重新编译同一测试包前先等上一条命令退出。
+
+界面入口分别为普通 `make preview`、合成空间切换 `make preview-accounts` 和已选三份答案的最小窗口 `make preview-compact`，以及长会话 `make preview-long`。入口共用预览包，不在同一实例上切换启动参数。合成截图用 `make snapshots`。性能检查 `make measure-history` 另建临时库，运行时避免其他重负载，方法与限制见[验收](acceptance.md)。
 
 ## 可选的 Electron 对照
 

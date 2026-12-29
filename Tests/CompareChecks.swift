@@ -11,11 +11,11 @@ func checkComparison() async throws {
     try require(group.ids.isEmpty, "No response copied into a comparison from a prompt-only turn")
     group.toggle(a)
     group.toggle(c)
-    try require(group.ids == [a.id, c.id] && Comparison.sharedQuestion([a,c]) == a.prompt,
+    try require(group.ids == [a.reference, c.reference] && Comparison.sharedQuestion([a,c]) == a.prompt,
                 "Explicitly compare two independent attempts in the same chat")
     group.toggle(b)
     group.toggle(d)
-    try require(group.ids == [a.id,c.id,b.id] && Comparison.sharedQuestion([a,b,c]) == nil,
+    try require(group.ids == [a.reference,c.reference,b.reference] && Comparison.sharedQuestion([a,b,c]) == nil,
                 "Different UTF-8 forms do not count as the same prompt and three is the limit")
     group.toggle(c)
     try require(group.turns(in: History([b,d,c,a])).map(\.id) == [a.id,b.id], "Order follows selection, not insertion")
@@ -79,4 +79,79 @@ func checkComparison() async throws {
                     site.conversationURL("../auth") == nil && site.conversationURL("a?token=2") == nil,
                     "\(site.rawValue) resume links are restricted to the official conversation route")
     }
+}
+
+func checkRevokedBranch() async throws {
+    let run = Rehearsal { _ in .answered("临时原文") }
+    run.prepare()
+    run.start()
+    while run.outcomes.values.contains(.running) { await Task.yield() }
+    run.choose(.chatGPT)
+    run.follow(.chatGPT)
+    let stale = run.current
+    stale.draft = "分支草稿"
+    stale.prepare()
+    run.reset()
+    try require(stale.parentExcerpt == nil && stale.draft.isEmpty && stale.request == nil && run.adopted == nil,
+                "I04 discarded branch releases its excerpt and unconfirmed question")
+}
+
+func checkProfileComparison() async throws {
+    let f = AccountSample()
+    let library = try f.library()
+    let model = Workbench(isolated: library)
+    defer { model.close() }
+    let run = model.trial
+    run.targets = [.chatGPT, .claude]
+    run.draft = "只属于第一次预览"
+    run.prepare()
+    try library.select(f.b.key)
+    run.start()
+    try require(run.request == nil && run.outcomes.isEmpty && run.draft != "只属于第一次预览",
+                "I04 changing one unconfirmed target invalidates the entire preview")
+    run.scenario = .normal
+    run.targets = [.chatGPT, .claude]
+    run.prepare()
+    run.start()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while run.outcomes[.chatGPT] == .running && .now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    run.choose(.chatGPT)
+    run.follow(.chatGPT)
+    let old = run.current
+    old.draft = "不再有效"
+    old.prepare()
+    try library.select(f.a.key)
+    old.draft = "过期引用"
+    old.prepare()
+    run.retry(.chatGPT)
+    try require(run.adopted == nil && run.current === run && old.parentExcerpt == nil &&
+                old.request == nil && run.visibleTargets == [.claude] && run.outcomes[.chatGPT] == nil,
+                "I04 revoked target cannot be retried, adopted or receive a stale branch preview")
+    while run.outcomes[.claude] == .running && .now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    run.choose(.claude)
+    try require(run.adopted == .claude && run.visibleTargets == [.claude] && run.outcomes[.chatGPT] == nil,
+                "I06 a different site's existing attempt and adoption survive a same-site account switch")
+}
+
+func checkComparisonPairs() throws {
+    let keys = ["first", "second", "third"]
+    var pair = ComparisonPair<String>()
+    try require(pair.columns(keys, width: 800) == ["first", "second"] && pair.columns(keys, width: 984) == keys,
+                "Narrow comparison keeps two answers visible and wide windows show three")
+    pair.show("third", in: keys)
+    try require(pair.columns(keys, width: 800) == ["first", "third"], "Switch the third answer in without moving the left one")
+    pair.pin("third", in: keys)
+    pair.show("second", in: keys)
+    pair.show("third", in: keys)
+    try require(pair.columns(keys, width: 800) == ["third", "second"] &&
+                pair.columns(["second"], width: 800) == ["second"], "Pinning cannot duplicate a column")
+    pair.reconcile(["first", "third"])
+    try require(pair.columns(["first", "third"], width: 800) == ["third", "first"],
+                "Removing the right answer keeps the pinned reference on the left despite index changes")
+    pair.reconcile(["first"])
+    try require(pair.columns(keys, width: 800) == ["first", "second"], "Re-adding a removed answer does not restore its stale pin")
 }

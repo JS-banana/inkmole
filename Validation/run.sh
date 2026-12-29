@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-app=.build/AmberKeeperValidation.app/Contents/MacOS/AmberKeeperValidation
-run=$(mktemp -d .build/amberkeeper.XXXXXXXX)
+app=".build/Inkmole Verify.app/Contents/MacOS/InkmoleVerify"
+run=$(mktemp -d .build/inkmole.XXXXXXXX)
 umask 077
 idA=
 idB=
@@ -21,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 for profile in a b; do
-    .build/amberkeeper-origin Validation/WebKit/Chat.html > "$run/$profile" &
+    .build/inkmole-origin Validation/WebKit/Chat.html > "$run/$profile" &
     pids+=("$!")
 done
 /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 1 -subj /CN=localhost \

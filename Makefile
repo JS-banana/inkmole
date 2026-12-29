@@ -1,67 +1,97 @@
-APP := .build/AmberKeeperValidation.app/Contents
 SWIFT := xcrun swiftc -swift-version 6 -target $(shell uname -m)-apple-macosx15.4 -parse-as-library -default-isolation MainActor -warnings-as-errors
+CORE := $(wildcard App/Library/*.swift App/Browser/*.swift App/Compare/*.swift App/Brand/*.swift)
+MAC := $(CORE) $(wildcard App/*.swift App/UI/*.swift)
+BROWSER_ASSETS := $(wildcard App/Browser/*.js) App/Browser/Rules.json
+ICON := .build/Brand/Inkmole.icns
+MAC_APP := .build/Inkmole Dev.app
+PREVIEW := .build/Inkmole Preview.app
+TEST := .build/Inkmole Tests.app
+VERIFY_APP := .build/Inkmole Verify.app
 
-.PHONY: verify build
+.PHONY: verify build icons
 verify: build
 	bash Validation/run.sh
 
-build:
-	mkdir -p $(APP)/MacOS $(APP)/Resources
-	rustc --edition=2024 -D warnings Validation/Origin/main.rs -o .build/amberkeeper-origin
-	$(SWIFT) $(SWIFT_FLAGS) Validation/WebKit/*.swift App/Browser/Site.swift App/Compare/Rehearsal.swift -o $(APP)/MacOS/AmberKeeperValidation
-	cp Validation/WebKit/Info.plist $(APP)/
-	cp -R Validation/WebKit/Extension $(APP)/Resources/
-	codesign --force --sign - .build/AmberKeeperValidation.app
-	codesign --verify --strict .build/AmberKeeperValidation.app
+icons: $(ICON)
+$(ICON): docs/images/identity/mole/paper.png App/Brand/icons.sh
+	bash App/Brand/icons.sh "$<" "$@"
 
-CORE := $(wildcard App/Library/*.swift App/Browser/*.swift App/Compare/*.swift)
-MAC := $(CORE) $(wildcard App/*.swift App/UI/*.swift)
-BROWSER_ASSETS := $(wildcard App/Browser/*.js) App/Browser/Rules.json
-MAC_APP := .build/AmberKeeperDev.app
-PREVIEW := .build/AmberKeeperPreview.app
-TEST := .build/AmberKeeperTests.app
+build: icons
+	bash App/Brand/configure.sh "$(VERIFY_APP)" Verify
+	rustc --edition=2024 -D warnings Validation/Origin/main.rs -o .build/inkmole-origin
+	$(SWIFT) $(SWIFT_FLAGS) Validation/WebKit/*.swift App/Browser/Site.swift App/Compare/Rehearsal.swift -o "$(VERIFY_APP)/Contents/MacOS/InkmoleVerify"
+	cp -R Validation/WebKit/Extension "$(VERIFY_APP)/Contents/Resources/"
+	codesign --force --sign - "$(VERIFY_APP)"
+	codesign --verify --strict "$(VERIFY_APP)"
 
 # Each binary is a separate bundle. Tests and renders never start the website session.
 define bundle
-	@mkdir -p $(1)/Contents/MacOS $(1)/Contents/Resources
-	@cp App/Info.plist $(1)/Contents/
-	@plutil -replace CFBundleIdentifier -string "$(3)" $(1)/Contents/Info.plist
-	@plutil -replace CFBundleName -string "$(4)" $(1)/Contents/Info.plist
-	@cp $(BROWSER_ASSETS) logo.png $(5) $(1)/Contents/Resources/
-	$(SWIFT) $(SWIFT_FLAGS) $(2) -o $(1)/Contents/MacOS/AmberKeeperDev
-	codesign --force --sign - $(1)
-	codesign --verify --strict $(1)
+	bash App/Brand/configure.sh "$(1)" $(2)
+	@cp $(BROWSER_ASSETS) $(4) "$(1)/Contents/Resources/"
+	$(SWIFT) $(SWIFT_FLAGS) $(3) -o "$(1)/Contents/MacOS/Inkmole$(2)"
+	codesign --force --sign - "$(1)"
+	codesign --verify --strict "$(1)"
 endef
 
-.PHONY: test-build test measure-history app-build app preview-build preview snapshots sites-build sites records
-test-build:
-	$(call bundle,$(TEST),$(CORE) App/Workbench.swift Tests/*.swift,com.amberkeeper.macos.tests,AmberKeeper Tests,Tests/Check.js)
+.PHONY: test-build test check-brand check-isolation measure-history app-build app preview-build preview preview-accounts preview-compact preview-long snapshots sites-build sites records
+test-build: icons
+	$(call bundle,$(TEST),Tests,$(CORE) App/Workbench.swift App/UI/*.swift Preview/LongThread.swift Tests/*.swift,Tests/Check.js)
 
 test: test-build
-	$(TEST)/Contents/MacOS/AmberKeeperDev
+	"$(TEST)/Contents/MacOS/InkmoleTests"
+
+check-brand: test-build
+	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(en)' --check-brand Inkmole
+	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(zh-Hans)' --check-brand 小矿灯
+	"$(TEST)/Contents/MacOS/InkmoleTests" -AppleLanguages '(zh-Hant)' --check-brand 小矿灯
+
+check-isolation: test-build
+	"$(TEST)/Contents/MacOS/InkmoleTests" --check-isolation
 
 measure-history: SWIFT_FLAGS := -O
 measure-history: test-build
-	$(TEST)/Contents/MacOS/AmberKeeperDev --measure-history
+	"$(TEST)/Contents/MacOS/InkmoleTests" --measure-history
 
-app-build:
-	@if pgrep -f "^$(CURDIR)/$(MAC_APP)/Contents/MacOS/AmberKeeperDev" >/dev/null; then echo '请先退出当前开发版。'; exit 1; fi
-	$(call bundle,$(MAC_APP),$(MAC),com.amberkeeper.macos.dev,AmberKeeper Dev)
+# An older bundle can still be running after the repository has moved.
+define require-closed
+	@running=$$(lsappinfo find bundleID=$(1)) || exit 1; \
+	if test -n "$$running"; then echo '$(2)' >&2; exit 1; fi
+endef
+
+app-build: icons
+ifeq ($(MAC_APP),.build/Review/Inkmole Dev.app)
+	@if ps -axo comm= | grep -Fxq "$(CURDIR)/$(MAC_APP)/Contents/MacOS/InkmoleDev"; then echo '请先退出 Review 开发版。'; exit 1; fi
+else
+	$(call require-closed,com.amberkeeper.macos.dev,已有开发版在运行。请仅编译 Review 包。)
+endif
+	$(call bundle,$(MAC_APP),Dev,$(MAC))
 
 app: app-build
-	open $(MAC_APP)
+	$(call require-closed,com.amberkeeper.macos.dev,请先退出当前开发版。)
+	open "$(MAC_APP)"
 
 records: app-build
-	open $(MAC_APP) --args --offline
+	$(call require-closed,com.amberkeeper.macos.dev,请先退出当前开发版。)
+	open "$(MAC_APP)" --args --offline
 
-preview-build:
-	$(call bundle,$(PREVIEW),-D PREVIEW $(MAC) Preview/*.swift,com.amberkeeper.macos.preview,AmberKeeper Preview)
+preview-build: icons
+	$(call require-closed,com.amberkeeper.macos.preview,请先退出当前预览版。)
+	$(call bundle,$(PREVIEW),Preview,-D PREVIEW $(MAC) Preview/*.swift)
 
 preview: preview-build
-	open $(PREVIEW)
+	open "$(PREVIEW)"
+
+preview-accounts: preview-build
+	open "$(PREVIEW)" --args --accounts
+
+preview-compact: preview-build
+	open "$(PREVIEW)" --args --compact --compare
+
+preview-long: preview-build
+	open "$(PREVIEW)" --args --compact --long-thread
 
 snapshots: preview-build
-	$(PREVIEW)/Contents/MacOS/AmberKeeperDev --snapshots .build/Previews
+	"$(PREVIEW)/Contents/MacOS/InkmolePreview" -AppleLanguages '(zh-Hans)' --snapshots .build/Previews
 
 sites-build: test app-build
 sites: app

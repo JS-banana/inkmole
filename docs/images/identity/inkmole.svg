@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <title>小矿灯 · Inkmole</title>
+  <desc>墨色小鼹鼠戴着一盏琥珀色头灯，露出珊瑚红的鼻头和两只前爪。</desc>
+  <defs>
+    <linearGradient id="fur" x2="0" y2="1">
+      <stop stop-color="#453746"/>
+      <stop offset="1" stop-color="#1d1726"/>
+    </linearGradient>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#ffd04f"/>
+      <stop offset="1" stop-color="#ed870b"/>
+    </linearGradient>
+    <linearGradient id="coral" x2="0" y2="1">
+      <stop stop-color="#ff9470"/>
+      <stop offset="1" stop-color="#ee5542"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fur)" d="M64 22C33 22 13 48 6 79c-4 17-1 28 12 32 12 4 30 4 46 4s34 0 46-4c13-4 16-15 12-32-7-31-27-57-58-57Z"/>
+  <path fill="#755044" d="M13 59Q64 32 115 59l-5-10Q64 20 18 49Z"/>
+  <circle cx="64" cy="36" r="28" fill="#2d2027"/>
+  <circle cx="64" cy="33" r="27" fill="url(#brass)"/>
+  <circle cx="64" cy="33" r="19" fill="#fff2ab"/>
+  <circle cx="64" cy="33" r="15" fill="#fffdf2"/>
+  <g fill="#110c13">
+    <circle cx="33" cy="74" r="7.5"/>
+    <circle cx="95" cy="74" r="7.5"/>
+  </g>
+  <g fill="#fffdf2">
+    <circle cx="31.5" cy="72" r="2.8"/>
+    <circle cx="93.5" cy="72" r="2.8"/>
+  </g>
+  <path fill="#ffcd9f" d="M64 75c-15 0-29 11-29 22 0 10 12 15 29 15s29-5 29-15c0-11-14-22-29-22Z"/>
+  <ellipse cx="64" cy="86" rx="18" ry="13.5" fill="url(#coral)"/>
+  <path fill="url(#coral)" d="M13 110c0-10 6-15 15-15 10 0 16 8 16 16 0 8-8 10-16 10-10 0-15-3-15-11Zm102 0c0-10-6-15-15-15-10 0-16 8-16 16 0 8 8 10 16 10 10 0 15-3 15-11Z"/>
+  <path fill="none" stroke="#c84833" stroke-width="2.4" stroke-linecap="round" d="M23 111v8m10-8v8m62-8v8m10-8v8"/>
+</svg>

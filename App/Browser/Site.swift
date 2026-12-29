@@ -1,6 +1,10 @@
 import AppKit
 import WebKit
 
+nonisolated enum ConversationRoute: Hashable, Sendable {
+    case standard, chatGPTUC
+}
+
 enum Site: String, CaseIterable, Sendable {
     case chatGPT = "ChatGPT"
     case claude = "Claude"
@@ -24,7 +28,8 @@ enum Site: String, CaseIterable, Sendable {
     }
 
     func permits(_ current: URL) -> Bool {
-        guard current.scheme == "https", current.host == url.host, current.port == nil else { return false }
+        guard current.scheme == "https", current.host == url.host, current.port == nil,
+              current.user == nil, current.password == nil else { return false }
         let prefix: String
         switch self {
         case .chatGPT: prefix = current.path.hasPrefix("/uc/") ? "/uc/" : "/c/"
@@ -36,10 +41,11 @@ enum Site: String, CaseIterable, Sendable {
         return id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil
     }
 
-    func conversationURL(_ id: String) -> URL? {
-        guard id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { return nil }
+    func conversationURL(_ id: String, route: ConversationRoute = .standard) -> URL? {
+        guard route == .standard || self == .chatGPT,
+              id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { return nil }
         let base = switch self {
-        case .chatGPT: "https://chatgpt.com/c/"
+        case .chatGPT: route == .chatGPTUC ? "https://chatgpt.com/uc/" : "https://chatgpt.com/c/"
         case .claude: "https://claude.ai/chat/"
         case .deepSeek: "https://chat.deepseek.com/a/chat/s/"
         }

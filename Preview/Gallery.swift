@@ -51,32 +51,66 @@ enum PreviewGallery {
             print("Rendered", name)
         }
 
+        let demo = try AccountDemo()
+        try frame(AccountPreview(demo: demo), "personal", width: 1000, height: 620)
+        demo.select(second: true)
+        try frame(AccountPreview(demo: demo), "travel", width: 800, height: 550)
+        demo.open(work: true)
+        try frame(AccountPreview(demo: demo), "work", width: 800, height: 550, dark: true)
+        demo.lock()
+        try frame(AccountPreview(demo: demo), "locked", width: 800, height: 550)
+        demo.model.close()
+
         let model = Workbench(mode: .preview, sample: turns)
         let home = WorkbenchView(model: model)
         try frame(home, "reader")
         try frame(home, "reader-dark", dark: true)
         try frame(home, "reader-small", width: 800, height: 550)
         try frame(WorkbenchView(model: model, forceContrast: true), "contrast", width: 890, height: 610)
+        try frame(WorkbenchView(model: model, forceContrast: true), "contrast-dark", width: 800, height: 550, dark: true)
+        try frame(IconSizes(), "icons", width: 470, height: 200)
         try frame(OutlineProposal(rows: turns), "outline")
         model.query = "雨"
         try frame(home, "search")
+        model.query = "书店"
+        try frame(home, "search-many", width: 800, height: 550)
+        model.stepMatch(1)
+        try frame(home, "next-match", width: 800, height: 550, dark: true)
+        model.sidebarHidden = true
+        try frame(home, "focused", width: 800, height: 550)
+        model.sidebarHidden = false
         model.query = "not-a-match"
         try frame(home, "no-results")
         model.clearFilters()
         model.savedOnly = true
         try frame(home, "kept", width: 1000, height: 640, dark: true)
         model.savedOnly = false
-        model.selected = "04"
+        model.select(turns[3].reference)
         try frame(home, "partial")
-        model.selected = "10"
+        model.select(turns[9].reference)
         try frame(home, "overflow", width: 800, height: 550)
-        for row in turns[4...6] { model.comparison.toggle(row) }
+        for row in turns[4...6] { model.toggleComparison(row) }
         model.page = .compare
         try frame(home, "comparison")
         try frame(home, "comparison-dark", dark: true)
         try frame(home, "comparison-small", width: 800, height: 550)
-        model.comparison = Comparison()
-        for row in turns.filter({ $0.conversation == "a" }).reversed() { model.comparison.toggle(row) }
+        try frame(home, "comparison-limit", width: 984, height: 550)
+        try frame(WorkbenchView(model: model, forceContrast: true), "comparison-contrast", width: 800, height: 550, dark: true)
+        let stress = [String(repeating: "同一个问题在两份回答里有什么不同？", count: 6),
+                      String(repeating: "请保留完整输入，不要归一化。", count: 8)]
+        let longRows = Site.allCases.enumerated().map { i, site in
+            LocalTurn(id: String(i), site: site.rawValue, conversation: "long", prompt: stress[i % 2],
+                      answer: i == 1 ? String(repeating: "let_long_variable", count: 180) :
+                        String(repeating: "请保留这段长文中的空行与缩进。\n\n    第二段包括代码和中文。", count: 90),
+                      state: i == 2 ? "partial" : "complete")
+        }
+        let long = Workbench(mode: .preview, sample: longRows)
+        longRows.forEach { long.toggleComparison($0) }
+        long.page = .compare
+        try frame(WorkbenchView(model: long), "comparison-long", width: 800, height: 550)
+        long.close()
+        for row in turns[4...6] { model.toggleComparison(row) }
+        for row in turns.filter({ $0.conversation == "a" }).reversed() { model.toggleComparison(row) }
         try frame(home, "repeated-site", width: 800, height: 550)
         model.page = .rehearsal
         try frame(home, "draft", width: 930, height: 650)
@@ -96,6 +130,10 @@ enum PreviewGallery {
         try frame(home, "unconfirmed", width: 1050, height: 610)
         let empty = Workbench(mode: .preview)
         try frame(WorkbenchView(model: empty), "empty", width: 840, height: 600)
+        let ink = Palette(dark: false, strong: false)
+        try frame(MissingLibrary(canCreate: true, retry: {}, browse: { _ in }, create: {})
+            .background(ink.paper).foregroundStyle(ink.text).environment(\.ink, ink),
+            "missing-library", width: 550, height: 480)
         empty.unreadable = true
         try frame(WorkbenchView(model: empty), "unavailable", width: 840, height: 600)
     }
@@ -109,8 +147,8 @@ private struct OutlineProposal: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                AmberMark().frame(width: 26)
-                Text("AmberKeeper").font(.system(size: 18, weight: .semibold, design: .rounded))
+                BrandMark().frame(width: 32, height: 32)
+                Text(Brand.product).font(.system(size: 18, weight: .semibold, design: .rounded))
                 Spacer()
                 Label("搜索提问与回答", systemImage: "magnifyingglass").foregroundStyle(palette.secondary)
                 Spacer()
@@ -135,5 +173,26 @@ private struct OutlineProposal: View {
             }.frame(maxWidth: 910).padding(.top, 38)
             Spacer()
         }.foregroundStyle(palette.text).background(palette.paper)
+    }
+}
+
+/// Render the bundled ICNS, including the sidebar size, without substituting an exploration asset.
+private struct IconSizes: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { dark in
+                let ink = Palette(dark: dark, strong: false)
+                HStack(spacing: 18) {
+                    BrandMark().frame(width: 32, height: 32)
+                    Text(Brand.product).font(.system(size: 19, weight: .semibold, design: .rounded))
+                    Spacer()
+                    ForEach([64, 32, 16], id: \.self) { size in
+                        BrandMark().frame(width: CGFloat(size), height: CGFloat(size)).frame(width: 68)
+                    }
+                }
+                .foregroundStyle(ink.text).padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(ink.sidebar)
+            }
+        }
     }
 }

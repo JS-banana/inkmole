@@ -20,6 +20,7 @@ struct WorkbenchView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .id(model.visibilityID)
         .background(ink.paper)
         .foregroundStyle(ink.text)
         .tint(ink.accent)
@@ -45,35 +46,45 @@ struct HistoryView: View {
     @Bindable var model: Workbench
     @Environment(\.ink) private var ink
     @FocusState private var searching: Bool
+    @State private var confirmCreation = false
 
     var body: some View {
         let hits = model.hits
-        let selection = hits.first { $0.id == model.selected }
-            ?? hits.first { model.selected != nil && $0.thread.turns.contains { $0.id == model.selected } }
-            ?? hits.first
+        let selection = model.resultPosition.map { hits[$0 - 1] }
         GeometryReader { geo in
             HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    brand
-                    search
-                    libraryControls
-                    resultList(hits, selected: selection?.id)
-                    destinations
+                if !model.sidebarHidden || selection == nil || model.unreadable || model.missingLibrary {
+                    VStack(spacing: 0) {
+                        brand
+                        search
+                        libraryControls
+                        resultList(hits, selected: selection?.id)
+                        destinations
+                    }
+                    .frame(width: geo.size.width < 980 ? 244 : 286)
+                    .background(ink.sidebar)
+                    Rectangle().fill(ink.line).frame(width: 1)
                 }
-                .frame(width: geo.size.width < 980 ? 254 : 292)
-                .background(ink.sidebar)
-                Rectangle().fill(ink.line).frame(width: 1)
-                if model.unreadable {
+                if model.missingLibrary {
+                    MissingLibrary(canCreate: model.mode == .normal, retry: model.refresh,
+                                   browse: { model.show($0) }, create: { confirmCreation = true })
+                        .alert("新建空资料库？", isPresented: $confirmCreation) {
+                            Button("取消", role: .cancel) {}
+                            Button("新建空资料库") { model.createLibrary() }
+                        } message: {
+                            Text("仅在首次使用时新建。如果这里曾经有记录，请取消并检查原位置。新库不会恢复旧内容。")
+                        }
+                } else if model.unreadable {
                     VStack {
                         QuietState(icon: "externaldrive.badge.exclamationmark", heading: "暂时无法读取资料库",
-                                   detail: "请检查资料库的位置和权限。原有记录保持不变。")
+                                   detail: "请检查原位置和访问权限。已暂停保存，不会自动创建或覆盖资料库。")
                         Button("重新读取") { model.refresh() }.buttonStyle(ActionStyle())
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if model.searching {
                     Text("正在查找本地记录…").foregroundStyle(ink.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let selection {
-                    let focus = selection.thread.turns.first(where: { $0.id == model.selected })?.id ?? selection.id
+                    let focus = selection.thread.turns.first(where: { $0.reference == model.selected })?.reference ?? selection.id
                     ReaderView(model: model, thread: selection.thread, focus: focus)
                         .id(selection.thread.id)
                 } else {
@@ -90,17 +101,26 @@ struct HistoryView: View {
     }
 
     private var brand: some View {
-        HStack(spacing: 9) {
-            AmberMark().frame(width: 27, height: 29).accessibilityHidden(true)
-            Text("AmberKeeper").font(.system(size: 19, weight: .semibold, design: .rounded))
-            Spacer()
-            if model.mode != .normal {
-                Text(model.mode == .preview ? "示例" : "离线")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(ink.secondary)
+        HStack(spacing: 8) {
+            BrandMark().frame(width: 32, height: 32)
+            Text(Brand.product).font(.system(size: 18, weight: .semibold, design: .rounded))
+            Spacer(minLength: 0)
+            let count = model.comparison.ids.count
+            Button { model.page = .compare } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "rectangle.split.2x1")
+                    Text(count == 0 ? "对比台" : "对比 \(count)")
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(count > 0 ? ink.accent : ink.secondary)
+                .padding(.horizontal, 9).frame(minHeight: 30)
+                .background(count > 0 ? ink.selected : ink.paper, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(ink.line))
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain).help("打开对比台 ⇧⌘D")
         }
-        .frame(height: 64)
-        .padding(.horizontal, 20)
+        .frame(height: 56).padding(.horizontal, 16)
     }
 
     private var search: some View {
@@ -125,33 +145,28 @@ struct HistoryView: View {
     }
 
     private var libraryControls: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 5) {
+        VStack(spacing: 8) {
+            HStack(spacing: 2) {
                 ForEach([false, true], id: \.self) { saved in
                     let active = model.savedOnly == saved
-                    Button {
-                        model.savedOnly = saved
-                    } label: {
-                        Label(saved ? "精选" : "对话", systemImage: saved ? (active ? "bookmark.fill" : "bookmark") :
-                                (active ? "tray.full.fill" : "tray.full"))
-                            .font(.system(size: 13, weight: active ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                            .foregroundStyle(active ? ink.text : ink.secondary)
-                            .background(active ? ink.paper : .clear, in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(Rectangle())
+                    Button { model.savedOnly = saved } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: saved ? (active ? "bookmark.fill" : "bookmark") : "text.bubble")
+                                .foregroundStyle(active ? (saved ? ink.bookmark : ink.accent) : ink.secondary)
+                            Text(saved ? "精选" : "对话")
+                        }
+                        .font(.system(size: 13, weight: active ? .semibold : .regular))
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .foregroundStyle(active ? ink.text : ink.secondary)
+                        .background(active ? ink.paper : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(active && ink.strong ? ink.secondary : .clear))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
-                Button { model.page = .compare } label: {
-                    Label(model.comparison.ids.isEmpty ? "对比" : "对比 \(model.comparison.ids.count)",
-                          systemImage: "rectangle.split.2x1")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                        .foregroundStyle(model.comparison.ids.isEmpty ? ink.secondary : ink.accent)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).help("打开对比台 ⇧⌘D")
             }
+            .padding(3).background(ink.hover, in: RoundedRectangle(cornerRadius: 10))
             HStack(spacing: 6) {
                 Menu {
                     Button("全部站点") { model.source = nil }
@@ -173,15 +188,15 @@ struct HistoryView: View {
                 }
             }
             .frame(height: 25).padding(.horizontal, 4).font(.system(size: 12)).foregroundStyle(ink.secondary)
-        }.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+        }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
     }
 
-    private func resultList(_ hits: [HistoryHit], selected: String?) -> some View {
+    private func resultList(_ hits: [HistoryHit], selected: TurnReference?) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 3) {
                     ForEach(hits) { hit in
-                        ResultRow(hit: hit, selected: selected == hit.id, numbered: model.savedOnly || hit.term != nil, title: model.savedOnly || hit.term != nil ?
+                        ResultRow(model: model, hit: hit, selected: selected == hit.id, numbered: model.savedOnly || hit.term != nil, title: model.savedOnly || hit.term != nil ?
                                   hit.turn.title : hit.thread.title) {
                             model.select(hit.id)
                             searching = false
@@ -190,7 +205,8 @@ struct HistoryView: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 3)
             }
-            .onChange(of: selected) { _, id in if let id { scroll.scrollTo(id) } }
+            .modifier(OverflowEdge(background: ink.sidebar))
+            .onChange(of: selected, initial: true) { _, id in if let id { scroll.scrollTo(id) } }
             .onMoveCommand { direction in
                 if direction == .up || direction == .down { model.move(direction == .up ? -1 : 1) }
             }
@@ -198,14 +214,13 @@ struct HistoryView: View {
     }
 
     @ViewBuilder private var destinations: some View {
+        Rectangle().fill(ink.line).frame(height: 1)
         if model.mode == .normal {
-            Rectangle().fill(ink.line).frame(height: 1)
             HStack(spacing: 0) {
                 ForEach(Site.allCases, id: \.self) { site in
                     Button { model.show(site) } label: {
                         VStack(spacing: 6) {
-                            Image(systemName: site == .chatGPT ? "bubble.left" : site == .claude ? "sun.max" : "water.waves")
-                                .font(.system(size: 15))
+                            ServiceMark(name: site.rawValue).font(.system(size: 16))
                             Text(site.rawValue).font(.system(size: 12, weight: .medium))
                         }
                         .frame(maxWidth: .infinity, minHeight: 53).contentShape(Rectangle())
@@ -214,8 +229,9 @@ struct HistoryView: View {
                 }
             }.padding(.horizontal, 8).padding(.vertical, 8)
         } else {
-            Label(model.mode == .offline ? "离线阅读 · 仅本机" : "示例数据 · 不连接官网", systemImage: "internaldrive")
-                .font(.system(size: 12)).foregroundStyle(ink.secondary).padding(15)
+            Label(model.mode == .offline ? "离线阅读 · 仅本机" : "示例数据 · 不连接官网",
+                  systemImage: model.mode == .offline ? "internaldrive" : "square.on.square.dashed")
+                .font(.system(size: 12)).foregroundStyle(ink.secondary).frame(height: 41)
         }
     }
 
@@ -223,8 +239,12 @@ struct HistoryView: View {
         let filtered = !model.query.isEmpty || model.source != nil || model.savedOnly
         return VStack {
             if !filtered {
-                QuietState(icon: "tray", heading: "从一次提问开始", detail: model.mode == .normal ?
-                          "打开常用的官网，选择保存范围。新提问会出现在这里。" : "当前没有本地对话。")
+                BrandMark().frame(width: 72, height: 72)
+                Text("还没有本地对话").font(.system(size: 19, weight: .semibold)).padding(.top, 8)
+                Text(model.mode == .normal ? "打开常用的官网，选择保存范围。新提问会出现在这里。" :
+                        model.mode == .preview ? "这是空白示例，未连接任何官网。" : "离线阅读只显示已保存在这台 Mac 上的记录。")
+                    .font(.system(size: 14)).foregroundStyle(ink.secondary).padding(.bottom, 12)
+                    .multilineTextAlignment(.center).frame(maxWidth: 340)
                 if model.mode == .normal {
                     HStack { ForEach(Site.allCases, id: \.self) { site in
                         Button(site.rawValue) { model.show(site) }.buttonStyle(ActionStyle())
@@ -239,7 +259,41 @@ struct HistoryView: View {
     }
 }
 
+struct MissingLibrary: View {
+    let canCreate: Bool
+    let retry: () -> Void
+    let browse: (Site) -> Void
+    let create: () -> Void
+    @Environment(\.ink) private var ink
+
+    var body: some View {
+        VStack(spacing: 12) {
+            QuietState(icon: "externaldrive.badge.questionmark", heading: "未找到本机资料库",
+                       detail: canCreate ? "若以前保存过记录，请检查原位置后重新读取。首次使用可以新建空库，已有目录不会被覆盖。" :
+                                           "离线模式只打开原有资料库。请检查原位置后重新读取。")
+            HStack(spacing: 12) {
+                Button("重新读取", action: retry).buttonStyle(ActionStyle(primary: true))
+                if canCreate {
+                    Button("新建空资料库…", action: create).buttonStyle(ActionStyle())
+                    Menu("仅浏览官网") {
+                        ForEach(Site.allCases, id: \.self) { site in
+                            Button(site.rawValue) { browse(site) }
+                        }
+                    }.fixedSize()
+                }
+            }
+            DisclosureGroup("查看原资料库路径") {
+                Text(verbatim: "~/Library/Application Support/" + RecordStore.relativePath)
+                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 12)).foregroundStyle(ink.secondary).fixedSize()
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 private struct ResultRow: View {
+    let model: Workbench
     let hit: HistoryHit
     let selected: Bool
     let numbered: Bool
@@ -249,13 +303,17 @@ private struct ResultRow: View {
     @State private var hovering = false
 
     var body: some View {
+        let snippet = hit.term == nil ? hit.answerPreview : hit.excerpt
         Button(action: choose) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(title).font(.system(size: 14, weight: selected ? .semibold : .medium))
-                    .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                if let excerpt = hit.excerpt, excerpt != title {
-                    Text(excerpt).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(.leading)
-                        .foregroundStyle(ink.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                SearchText(text: title, query: hit.scope == .answer ? "" : hit.term ?? "")
+                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                    .lineLimit(hit.term != nil || snippet == nil ? 2 : 1).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let snippet, snippet != title {
+                    SearchText(text: snippet, query: hit.term ?? "")
+                        .font(.system(size: 12)).lineLimit(hit.term == nil ? 1 : 2)
+                        .multilineTextAlignment(.leading).foregroundStyle(ink.secondary)
                 }
                 HStack(spacing: 7) {
                     SiteLabel(name: hit.turn.site, size: 12)
@@ -264,21 +322,38 @@ private struct ResultRow: View {
                             "第 \((hit.thread.turns.firstIndex { $0.id == hit.turn.id } ?? 0) + 1) 轮")
                     Spacer()
                     if numbered ? hit.turn.state == "kept" : hit.thread.turns.contains(where: { $0.state == "kept" }) {
-                        Image(systemName: "bookmark.fill").foregroundStyle(ink.accent)
-                            .accessibilityLabel("已精选")
+                        Image(systemName: "bookmark.fill").foregroundStyle(ink.bookmark)
+                            .accessibilityLabel(numbered ? "已精选" : "此会话含精选回答")
+                            .help(numbered ? "已精选" : "此会话含精选回答")
                     }
                 }
                 .foregroundStyle(selected ? ink.accent : ink.secondary).font(.system(size: 12))
             }
-            .padding(.vertical, 12).padding(.horizontal, 13)
+            .padding(.vertical, 9).padding(.horizontal, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? ink.selected : hovering ? ink.hover : .clear, in: RoundedRectangle(cornerRadius: 10))
             .overlay(alignment: .leading) {
-                if selected { Capsule().fill(ink.marker).frame(width: 3, height: 26) }
+                if selected { Capsule().fill(ink.marker).frame(width: 3, height: 22) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovering = $0 }
         .help(title).accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu {
+            Button("查看原文", action: choose)
+            if numbered || hit.thread.turns.count == 1 {
+                if hit.turn.finished {
+                    let kept = hit.turn.state == "kept"
+                    Button(kept ? "取消精选" : "标为精选") {
+                        if kept { model.unmark(hit.turn) } else { model.keep(hit.turn) }
+                    }
+                }
+                if hit.turn.answer != nil {
+                    let chosen = model.comparison.ids.contains(hit.id)
+                    Button(chosen ? "移出对比" : "加入对比") { model.toggleComparison(hit.turn) }
+                        .disabled(!chosen && model.comparison.ids.count >= 3)
+                }
+            }
+        }
     }
 }

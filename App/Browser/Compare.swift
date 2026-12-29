@@ -48,11 +48,31 @@ struct PageComparison {
     }
 
     static func read(_ view: WKWebView, site: Site, rules: SiteRules, store: RecordStore?,
-                     fixture: String? = nil, limitToQuestions: Bool = false) async throws -> PageComparison? {
-        guard let url = view.url, let host = site.url.host else { return nil }
+                     fixture: String? = nil, limitToQuestions: Bool = false,
+                     isCurrent: () -> Bool = { true }) async throws -> PageComparison? {
+        try await read(view, site: site, rules: rules, fixture: fixture, limitToQuestions: limitToQuestions,
+                       isCurrent: isCurrent) { id in
+            try store?.list(in: (site.rawValue, id)) ?? []
+        }
+    }
+
+    static func read(_ page: AccountPage, rules: SiteRules) async throws -> PageComparison? {
+        let context = page.context
+        let remote = context.conversation.remote
+        return try await read(page.view, site: context.owner.site, rules: rules, fixture: remote,
+                              limitToQuestions: context.policy == .questions || context.policy == .curated,
+                              isCurrent: { page.allows(page.view, fixture: remote) }) { _ in
+            try page.library.comparisonRows(in: context)
+        }
+    }
+
+    private static func read(_ view: WKWebView, site: Site, rules: SiteRules, fixture: String?,
+                             limitToQuestions: Bool, isCurrent: () -> Bool,
+                             load: (String) throws -> [LocalTurn]) async throws -> PageComparison? {
+        guard !Task.isCancelled, isCurrent(), let url = view.url, let host = site.url.host else { return nil }
         let local = fixture != nil && url.absoluteString == "about:blank"
         guard local || (fixture == nil && site.permits(url)) else { return nil }
-        let records = try store?.list(in: (site.rawValue, fixture ?? url.lastPathComponent)) ?? []
+        let records = try load(fixture ?? url.lastPathComponent)
         guard !records.isEmpty else {
             return PageComparison(visible: 0, saved: 0, prompts: 0, answers: 0, complete: 0, pending: false,
                                   ambiguous: false, questionsOnly: true, verifiedRange: nil)
@@ -67,7 +87,7 @@ struct PageComparison {
         ]
         let value = try await view.callAsyncJavaScript(pageScript("Compare"), arguments: arguments,
                                                        in: nil, contentWorld: .defaultClient)
-        guard view.url == url, let data = value as? [String: Any] else { return nil }
+        guard !Task.isCancelled, isCurrent(), view.url == url, let data = value as? [String: Any] else { return nil }
         let page = try JSONDecoder().decode(Transcript.self, from: JSONSerialization.data(withJSONObject: data))
         let visible = page.rows.count
         var questions = 0, responses = 0

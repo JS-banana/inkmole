@@ -13,18 +13,31 @@ struct Palette: Sendable {
 
     private func color(_ light: UInt32, _ night: UInt32) -> Color { Color(rgb: dark ? night : light) }
 
-    var paper: Color { strong ? color(0xffffff, 0x0c0d0e) : color(0xfffefa, 0x202121) }
-    var sidebar: Color { color(0xf4f3ef, 0x191a1b) }
-    var text: Color { strong ? color(0x101110, 0xffffff) : color(0x252723, 0xf1f0eb) }
-    var secondary: Color { strong ? text : color(0x636059, 0xbdbbb3) }
-    var accent: Color { strong ? color(0x703400, 0xffda95) : color(0x8a4809, 0xffc078) }
-    var marker: Color { color(0xb36310, 0xefad55) }
-    var selected: Color { color(0xf8e5c7, 0x473420) }
-    var line: Color { strong ? secondary : color(0xe4e1d9, 0x393b3a) }
-    var hover: Color { color(0xeae8e1, 0x2e3031) }
-    var error: Color { color(0x9f312d, 0xffa79e) }
-    var action: Color { color(0x894304, 0xffc47d) }
-    var onAction: Color { color(0xffffff, 0x241609) }
+    var paper: Color { strong ? color(0xffffff, 0x0c0d0e) : color(0xfffefa, 0x1d2026) }
+    var sidebar: Color { color(0xf2f4f3, 0x171a1f) }
+    var text: Color { strong ? color(0x101110, 0xffffff) : color(0x20272f, 0xe9edf1) }
+    var secondary: Color { strong ? text : color(0x56616a, 0xafb8c0) }
+    var accent: Color { strong ? color(0x00443a, 0xc3fff0) : color(0x146358, 0x91decb) }
+    var marker: Color { strong ? accent : color(0x297667, 0x7cd2ba) }
+    var selected: Color { color(0xdcece7, 0x243e3b) }
+    var bookmark: Color { strong ? color(0x742700, 0xffd49b) : color(0x923e07, 0xffaf67) }
+    var highlight: Color { color(0xffe199, 0x60441c) }
+    var highlightedText: Color { color(0x673800, 0xffe1a1) }
+    var line: Color { strong ? secondary : color(0xe1e4e2, 0x363b42) }
+    var hover: Color { color(0xe5eae9, 0x2b3036) }
+    var error: Color { color(0x953e2b, 0xffa79e) }
+    var action: Color { color(0x146358, 0x91decb) }
+    var onAction: Color { color(0xffffff, 0x0e2824) }
+
+    func service(_ name: String) -> Color {
+        if strong { return text }
+        switch name {
+        case "ChatGPT": return accent
+        case "Claude": return color(0x98502a, 0xf3a87d)
+        case "DeepSeek": return color(0x365ea2, 0xa5beff)
+        default: return secondary
+        }
+    }
 }
 
 extension EnvironmentValues {
@@ -72,26 +85,130 @@ struct GlyphButton: View {
     }
 }
 
+struct ServiceMark: View {
+    @Environment(\.ink) private var ink
+    let name: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .foregroundStyle(ink.service(name))
+            .accessibilityHidden(true)
+    }
+
+    private var symbol: String {
+        switch name {
+        case "ChatGPT": "bubble.left.and.bubble.right"
+        case "Claude": "sun.max"
+        case "DeepSeek": "water.waves"
+        default: "text.bubble"
+        }
+    }
+}
+
 struct SiteLabel: View {
     let name: String
     var size: CGFloat = 13
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).imageScale(.medium)
+            ServiceMark(name: name)
             Text(name)
         }
         .font(.system(size: size, weight: .medium))
         .lineLimit(1)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var symbol: String {
-        switch name {
-        case "ChatGPT": "bubble.left"
-        case "Claude": "sun.max"
-        case "DeepSeek": "water.waves"
-        default: "text.bubble"
+struct CopyControl: View {
+    let model: Workbench
+    let turn: LocalTurn
+    var compact = false
+    @Environment(\.ink) private var ink
+    @State private var copied: String?
+
+    var body: some View {
+        Group {
+            if turn.answer != nil {
+                HStack(spacing: 0) {
+                    Button { copy(.answer) } label: { label("回答") }
+                        .buttonStyle(.plain).padding(.horizontal, 5)
+                        .accessibilityLabel(copied.map { "已复制" + $0 } ?? "复制回答")
+                        .help("复制完整回答")
+                    Rectangle().fill(ink.strong ? ink.secondary : ink.line).frame(width: 1, height: 14)
+                    Menu {
+                        Button("复制提问") { copy(.question) }
+                        Button("复制回答") { copy(.answer) }
+                    } label: {
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
+                            .frame(width: 22, height: 28).contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("复制提问或回答").help("更多复制选项")
+                }
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(ink.strong ? ink.secondary : .clear))
+            } else {
+                Button { copy(.question) } label: { label("提问") }
+                    .buttonStyle(.plain)
+            }
         }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(copied == nil ? ink.secondary : ink.accent)
+        .tint(ink.secondary)
+        .task(id: copied) {
+            guard copied != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
+            copied = nil
+        }
+    }
+
+    @ViewBuilder private func label(_ subject: String) -> some View {
+        let label = Label(copied.map { "已复制" + $0 } ?? "复制" + subject,
+                          systemImage: copied == nil ? "doc.on.doc" : "checkmark")
+            .frame(minHeight: 28).contentShape(Rectangle())
+        if compact { label.labelStyle(.iconOnly) } else { label }
+    }
+
+    private func copy(_ part: Workbench.CopyPart) {
+        if model.copy(part, of: turn) { copied = part == .question ? "提问" : "回答" }
+    }
+}
+
+struct AnswerActions: View {
+    let model: Workbench
+    let turn: LocalTurn
+    var offersComparison = true
+    @Environment(\.ink) private var ink
+
+    var body: some View {
+        HStack(spacing: 16) {
+            CopyControl(model: model, turn: turn, compact: !offersComparison)
+            if turn.finished {
+                let kept = turn.state == "kept"
+                Button {
+                    if kept { model.unmark(turn) } else { model.keep(turn) }
+                } label: {
+                    Label(kept ? "已精选" : "精选", systemImage: kept ? "bookmark.fill" : "bookmark")
+                        .frame(minHeight: 30).contentShape(Rectangle())
+                }
+                .foregroundStyle(kept ? ink.bookmark : ink.secondary)
+                .help(kept ? "取消精选，仍保留本地回答" : "标为精选")
+                .accessibilityLabel(kept ? "取消精选，仍保留本地回答" : "标为精选")
+            }
+            if offersComparison {
+                let chosen = model.comparison.ids.contains(turn.reference)
+                let full = !chosen && model.comparison.ids.count >= 3
+                Button { model.toggleComparison(turn) } label: {
+                    Label(chosen ? "已加入" : "加入对比",
+                          systemImage: chosen ? "checkmark.square.fill" : "rectangle.split.2x1")
+                        .frame(minHeight: 30).contentShape(Rectangle())
+                }
+                .foregroundStyle(chosen ? ink.accent : ink.secondary)
+                .disabled(full)
+                .help(full ? "已选三条，请先移出一条回答" : chosen ? "移出对比" : "加入对比")
+                .accessibilityLabel(chosen ? "移出对比" : "加入对比")
+            }
+        }
+        .font(.system(size: 12, weight: .medium)).buttonStyle(.plain).lineLimit(1).fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -112,12 +229,10 @@ struct QuietState: View {
     }
 }
 
-struct AmberMark: View {
-    static let image = Bundle.main.url(forResource: "logo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
-
+struct BrandMark: View {
     var body: some View {
         Group {
-            if let icon = Self.image { Image(nsImage: icon).resizable().scaledToFit() }
+            if let icon = Brand.icon { Image(nsImage: icon).resizable().interpolation(.high).scaledToFit() }
             else { Image(systemName: "bookmark.fill") }
         }.accessibilityHidden(true)
     }
@@ -131,18 +246,48 @@ struct SearchText: View {
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !term.isEmpty,
-           let index = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) {
-            Text(highlight(index))
-        } else {
+        if term.isEmpty {
             Text(verbatim: text)
+        } else {
+            Text(marked(term))
         }
     }
 
-    private func highlight(_ range: Range<String.Index>) -> AttributedString {
-        var marked = AttributedString(text[range])
-        marked.backgroundColor = ink.selected
-        marked.foregroundColor = ink.accent
-        return AttributedString(text[..<range.lowerBound]) + marked + AttributedString(text[range.upperBound...])
+    private func marked(_ term: String) -> AttributedString {
+        var result = AttributedString()
+        var start = text.startIndex
+        // Bound layout work for multi-megabyte answers with a very common query.
+        for _ in 0..<128 {
+            guard let range = text.range(of: term, options: History.searchOptions, range: start..<text.endIndex),
+                  !range.isEmpty else { break }
+            result += AttributedString(text[start..<range.lowerBound])
+            var hit = AttributedString(text[range])
+            hit.backgroundColor = ink.highlight
+            hit.foregroundColor = ink.highlightedText
+            result += hit
+            start = range.upperBound
+        }
+        result += AttributedString(text[start...])
+        return result
+    }
+}
+
+/// Hint at the remaining rows without fading the final line once it is reachable.
+struct OverflowEdge: ViewModifier {
+    let background: Color
+    @Environment(\.ink) private var ink
+    @State private var more = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.visibleRect.maxY + 1 < geometry.contentSize.height
+            } action: { _, value in more = value }
+            .overlay(alignment: .bottom) {
+                if more && !ink.strong {
+                    LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 14).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
     }
 }

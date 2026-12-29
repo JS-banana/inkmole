@@ -40,8 +40,10 @@ final class Rehearsal {
 
     static let example = "海边有一家周末才营业的小书店。请为它取一个名字，再用两句话解释这个名字。"
     var draft = example
+    private(set) var availableSites = Site.allCases
     var targets = Set(Site.allCases)
     var scenario: Scenario = .failed
+    private var retired = false
     private(set) var phase: Phase = .draft
     private(set) var request: Request?
     private(set) var outcomes: [Site: Outcome] = [:]
@@ -51,7 +53,7 @@ final class Rehearsal {
     @ObservationIgnored private var jobs: [Site: Task<Void, Never>] = [:]
 
     var canPreview: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !retired && targets.isSubset(of: availableSites) && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             (parent.map { targets == [$0] } ?? (targets.count >= 2))
     }
 
@@ -80,6 +82,7 @@ final class Rehearsal {
         outcomes[site] = .running
         let attempt = Attempt(request: request, site: site, scenario: scenario)
         jobs[site] = Task { [weak self, receive] in
+            guard !Task.isCancelled else { return }
             let result = await receive(attempt)
             guard !Task.isCancelled, let self, self.request?.id == request.id, self.outcomes[site] == .running else { return }
             self.outcomes[site] = result
@@ -150,16 +153,46 @@ final class Rehearsal {
 
     func backToGroup() { activeBranch = nil }
 
+    var visibleTargets: [Site] { request?.targets.filter { outcomes[$0] != nil } ?? [] }
+
+    /// A pending group must be confirmed again. After confirmation, only withdraw the
+    /// affected column. Other attempts retain their original request and may finish.
+    func revoke(_ site: Site) {
+        guard let request else {
+            if targets.contains(site) { reset() }
+            return
+        }
+        guard request.targets.contains(site) else { return }
+        guard phase == .results else { reset(); return }
+        jobs.removeValue(forKey: site)?.cancel()
+        outcomes[site] = nil
+        if adopted == site { adopted = nil }
+        if activeBranch == site { activeBranch = nil }
+        followUps.removeValue(forKey: site)?.retire()
+        if outcomes.isEmpty { reset() }
+    }
+
+    private func retire() {
+        reset()
+        retired = true
+        parentExcerpt = nil
+    }
+
+    func restrict(to sites: [Site]) {
+        availableSites = sites
+        reset()
+    }
+
     func reset() {
         for job in jobs.values { job.cancel() }
-        for branch in followUps.values { branch.reset() }
+        for branch in followUps.values { branch.retire() }
         jobs.removeAll()
         outcomes.removeAll()
         followUps.removeAll()
         activeBranch = nil
         request = nil
         adopted = nil
-        targets = parent.map { [$0] } ?? Set(Site.allCases)
+        targets = parent.map { [$0] } ?? Set(availableSites)
         draft = parent == nil ? Self.example : ""
         phase = .draft
     }

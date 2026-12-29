@@ -36,7 +36,7 @@ def measure(engine, pages, port, electron):
     with TemporaryDirectory(dir=Path(".build").resolve()) as directory:
         env = dict(PATH="/usr/bin:/bin", HOME=directory, TMPDIR=directory + "/")
         if engine == "Swift":
-            cmd = [".build/AmberKeeperValidation.app/Contents/MacOS/AmberKeeperValidation", "compare"]
+            cmd = [".build/Inkmole Verify.app/Contents/MacOS/InkmoleVerify", "compare"]
         else:
             cmd = [electron, "--user-data-dir=" + directory, str(Path(__file__).with_name("electron.cjs"))]
         before = snapshot()
@@ -80,7 +80,7 @@ if __name__ == "__main__":
     _, executable = sys.argv
     print("RSS MiB at READY + 1s. Sums double-count shared pages. Swift XPC attribution is estimated.")
     print("engine pages ready_ms main_RSS helpers(content/network/GPU or descendants) estimated_sum_RSS")
-    with launch([".build/amberkeeper-origin", "Validation/WebKit/Chat.html"]) as (_, line):
+    with launch([".build/inkmole-origin", "Validation/WebKit/Chat.html"]) as (_, line):
         port = str(int(line))
         for count in (0, 1, 3, 5):
             for name in ("Swift", "Electron"):

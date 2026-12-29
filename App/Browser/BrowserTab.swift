@@ -11,6 +11,8 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     private(set) var selection: LocalTurn?
     var issue: String?
 
+    @ObservationIgnored private var revision = UUID()
+    @ObservationIgnored private var closed = false
     @ObservationIgnored private var recorder: LiveRecorder?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var popups: [NSWindow] = []
@@ -38,7 +40,7 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     }
 
     func configure(_ value: Retention) {
-        guard scope != value else { return }
+        guard !closed, scope != value else { return }
         disable()
         guard value != .off else { return }
         do {
@@ -71,14 +73,15 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
                 }
             }
         } catch {
-            issue = "无法开启保存。请检查站点规则和本地资料库。"
+            issue = "无法开启保存。请在本地记录中检查资料库，并确认站点规则。"
         }
     }
 
     private func disable() {
+        revision = UUID()
         task?.cancel()
         task = nil
-        recorder?.stop(view)
+        recorder?.stop()
         recorder = nil
         selection = nil
         scope = .off
@@ -100,30 +103,49 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         }
     }
 
-    func compare() async -> String {
-        guard let url = view.url, site.permits(url) else { return "请先打开官网对话。" }
+    func compare() async -> String? {
+        let request = revision
+        guard !closed, !view.isLoading, let url = view.url, site.permits(url) else { return "请先打开官网对话。" }
         do {
             let root = try RecordStore.location.deletingLastPathComponent()
             let store = try FileManager.default.fileExists(atPath: root.path) ? openStore() : nil
             guard let report = try await PageComparison.read(view, site: site, rules: rules, store: store,
-                                                             limitToQuestions: scope == .questions || scope == .curated) else {
+                                                             limitToQuestions: scope == .questions || scope == .curated,
+                                                             isCurrent: { self.revision == request && !self.closed }) else {
+                guard request == revision, !closed, !Task.isCancelled else { return nil }
                 return "页面发生变化或过长，无法核对。"
             }
             return report.title + "\n\n" + report.summary
         } catch {
+            guard request == revision, !closed, !Task.isCancelled else { return nil }
             return "请检查网页和本地资料库后再核对。"
         }
     }
 
     func shutdown() {
+        closed = true
         disable()
         view.stopLoading()
         for window in Array(popups) { window.close() }
         popups.removeAll()
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === view else { return }
+        revision = UUID()
+        recorder?.invalidateSelection()
+        selection = nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === view, !closed else { return }
+        disable()
+        issue = "网页进程已退出。请重新载入并确认账号后再开启保存。"
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === view else { return }
+        revision = UUID()
         recorder?.invalidateSelection()
         host = view.url?.host ?? "正在载入"
         selection = nil
@@ -139,6 +161,7 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: any Error) {
         guard webView === view, (error as NSError).code != NSURLErrorCancelled else { return }
+        revision = UUID()
         recorder?.invalidateSelection()
         selection = nil
         issue = "官网载入失败。请确认网络，稍后再试。"
@@ -146,7 +169,7 @@ final class BrowserTab: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard action.targetFrame == nil, webView.window != nil else { return nil }
+        guard !closed, action.targetFrame == nil, webView.window != nil else { return nil }
         let child = WKWebView(frame: NSRect(x: 0, y: 0, width: 620, height: 700), configuration: configuration)
         let popup = NSWindow(contentRect: child.frame, styleMask: [.titled, .closable, .resizable],
                              backing: .buffered, defer: false)

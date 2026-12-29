@@ -45,7 +45,7 @@ struct WebsiteView: View {
                     Task {
                         let message = await tab.compare()
                         checking = false
-                        if model.page == .browser(tab.site) { detail = message }
+                        if model.page == .browser(tab.site), model.browsers[tab.site] === tab { detail = message }
                     }
                 }.buttonStyle(ActionStyle()).disabled(checking)
             }
@@ -70,6 +70,10 @@ struct WebsiteView: View {
             Rectangle().fill(ink.line).frame(height: 1)
             Website(view: tab.view)
         }
+        .onChange(of: tab.selection) { _, current in
+            if selected != current { selected = nil }
+        }
+        .onDisappear { selected = nil; detail = nil; requestedScope = nil }
         .alert("核对本页", isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(detail ?? "") }

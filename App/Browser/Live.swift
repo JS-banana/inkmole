@@ -1,7 +1,7 @@
 import Foundation
 import WebKit
 
-enum Retention: String, CaseIterable {
+nonisolated enum Retention: String, CaseIterable, Sendable {
     case off = "不保存"
     case questions = "只存提问"
     case curated = "提问与精选"
@@ -17,26 +17,80 @@ enum Retention: String, CaseIterable {
     }
 }
 
+/// Only the native recorder can issue this after validating the current DOM and saved bytes.
+struct ConfirmedSelection {
+    let turn: LocalTurn
+    fileprivate init(_ turn: LocalTurn) { self.turn = turn }
+}
+
 // Owned by one enabled web view; no state is taken from the selected tab.
 @MainActor
 final class LiveRecorder {
     let retention: Retention
-    private let token = UUID().uuidString
+    private var token = UUID().uuidString
     private let site: Site
     private let rules: SiteRules
     private let script: String
-    private let store: RecordStore
+    private enum Destination {
+        case development(RecordStore)
+        case isolated(AccountPage)
+
+        var origin: RecordOrigin {
+            if case let .isolated(page) = self { return page.context.conversation.origin }
+            return .unlinked
+        }
+
+        func allows(_ view: WKWebView, fixture: String?) -> Bool {
+            if case let .isolated(page) = self { return page.allows(view, fixture: fixture) }
+            return true
+        }
+    }
+    private let destination: Destination
+    private var receipts: [String: AccountLibrary.Submission] = [:]
+    private var pollRevision: UInt64 = 0
     private var documentRevision = 0
+    private var stopped = false
+    private weak var boundView: WKWebView?
+    private var hasBoundView = false
     private var last: LocalTurn?
     private var previous: LocalTurn?
+    private var sourcePath: String?
 
     init(site: Site, rules: SiteRules, store: RecordStore, retention: Retention = .full) throws {
         guard retention != .off else { throw Failure.invalidEvent }
         self.retention = retention
         self.site = site
         self.rules = rules
-        self.store = store
+        self.destination = .development(store)
         self.script = try pageScript("Live")
+    }
+
+    init(page: AccountPage, rules: SiteRules) throws {
+        site = page.context.owner.site
+        retention = page.context.policy
+        self.rules = rules
+        destination = .isolated(page)
+        script = try pageScript("Live")
+        try page.library.observe(page.context) { [weak self] in self?.stop() }
+    }
+
+    private func persist(_ turn: LocalTurn) throws {
+        switch destination {
+        case let .development(store):
+            try store.save(turn)
+        case let .isolated(page):
+            guard turn.key == page.context.conversation, let id = UUID(uuidString: turn.id) else {
+                throw Failure.invalidEvent
+            }
+            if let answer = turn.answer {
+                guard let ticket = receipts[turn.id] else { throw Failure.invalidEvent }
+                try page.library.receive(answer, complete: turn.finished, revision: pollRevision, for: ticket)
+            } else {
+                let ticket = try page.library.submit(turn.prompt, eventID: UUID(), on: page.context, localID: id)
+                receipts = receipts.filter { $0.key == last?.id }
+                receipts[turn.id] = ticket
+            }
+        }
     }
 
     private struct Event: Decodable {
@@ -49,25 +103,35 @@ final class LiveRecorder {
     }
 
     func selectable(at url: URL?) -> LocalTurn? {
-        guard retention == .curated, let last, last.state == "complete",
-              let url, site.permits(url), last.conversation == url.lastPathComponent else { return nil }
+        guard !stopped, retention == .curated, let last, last.state == "complete",
+              let url, site.permits(url), sourcePath == nil || sourcePath == url.path,
+              last.conversation == url.lastPathComponent else { return nil }
+        if case let .isolated(page) = destination {
+            guard page.library.isCurrent(page.context), page.library.destination(last.key, on: page.context) == url else { return nil }
+        }
         return last
     }
 
     func invalidateSelection() {
-        guard retention == .curated else { return }
         documentRevision += 1
+        if let boundView { removeListener(from: boundView) }
+        token = UUID().uuidString
+        sourcePath = nil
         last = nil
+        previous = nil
+        receipts.removeAll()
     }
 
     // Revalidate in the current isolated world. Only the ID is sent to WebKit;
     // cached answer text stays on the native side until the exact check passes.
     func keep(id: String, in view: WKWebView, fixture: String? = nil) async throws {
-        guard retention == .curated, let saved = last, saved.id == id, saved.state == "complete",
+        guard !stopped, boundView === view, destination.allows(view, fixture: fixture),
+              retention == .curated, let saved = last, saved.id == id, saved.state == "complete",
               let expected = saved.answer, let url = view.url, !view.isLoading,
               let host = site.url.host else { throw Failure.invalidEvent }
         let local = fixture != nil && url.absoluteString == "about:blank"
-        guard local || (fixture == nil && site.permits(url)), saved.conversation == (fixture ?? url.lastPathComponent)
+        guard local || (fixture == nil && site.permits(url) && sourcePath == url.path),
+              saved.conversation == (fixture ?? url.lastPathComponent)
         else { throw Failure.invalidEvent }
 
         let revision = documentRevision
@@ -78,19 +142,22 @@ final class LiveRecorder {
         let value = try await view.callAsyncJavaScript(pageScript("Select"), arguments: arguments,
                                                        in: nil, contentWorld: .defaultClient)
         try Task.checkCancellation()
-        guard revision == documentRevision, last?.id == id, last?.state == "complete" else { throw Failure.invalidEvent }
+        guard revision == documentRevision, destination.allows(view, fixture: fixture),
+              last == saved else { throw Failure.invalidEvent }
         guard view.url == url, !view.isLoading, let visible = value as? String,
               visible.utf8.elementsEqual(expected.utf8) else {
             invalidateSelection()
             throw Failure.invalidEvent
         }
-        last = try store.keep(saved)
+        switch destination {
+        case let .development(store): last = try store.keepSelection(ConfirmedSelection(saved))
+        case let .isolated(page):
+            guard let ticket = receipts[id] else { throw Failure.invalidEvent }
+            last = try page.library.keepSelection(ConfirmedSelection(saved), for: ticket)
+        }
     }
 
-    func stop(_ view: WKWebView) {
-        documentRevision += 1
-        last = nil
-        previous = nil
+    private func removeListener(from view: WKWebView) {
         let code = """
             const session = globalThis.__amberKeeperLive;
             if (session?.token === token) {
@@ -102,43 +169,59 @@ final class LiveRecorder {
                                  completionHandler: nil)
     }
 
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        invalidateSelection()
+        if case let .isolated(page) = destination, page.library.isCurrent(page.context) {
+            _ = try? page.library.authorize(.off, on: page.context)
+        }
+    }
+
     func poll(_ view: WKWebView, fixture: String? = nil) async throws -> String {
-        guard let url = view.url,
+        guard !stopped else { return "未开启本地保存" }
+        guard destination.allows(view, fixture: fixture), !hasBoundView || boundView === view else { throw Failure.invalidEvent }
+        if !hasBoundView { boundView = view; hasBoundView = true }
+        guard let url = view.url, !view.isLoading,
               let host = site.url.host else { return "等待聊天页面" }
-        if retention == .curated, fixture == nil, let saved = last,
-           !site.permits(url) || url.lastPathComponent != saved.conversation {
+        if fixture == nil, let sourcePath, !site.permits(url) || url.path != sourcePath {
             invalidateSelection()
         }
         let revision = documentRevision
         let local = fixture != nil && url.absoluteString == "about:blank"
-        guard local || (url.scheme == "https" && url.host == host && url.port == nil
-                        && (url.path == site.url.path || site.permits(url))) else { return "此页不保存" }
+        guard local || (fixture == nil && url.scheme == "https" && url.host == host && url.port == nil &&
+                        url.user == nil && url.password == nil &&
+                        (url.path == site.url.path || site.permits(url))) else { return "此页不保存" }
+        if !local && site.permits(url) { sourcePath = url.path }
 
         let cid = fixture ?? url.lastPathComponent
+        pollRevision += 1
+        let sequence = pollRevision
+        let nextID = UUID().uuidString
         let args: [String: Any] = [
             "home": site.url.path, "origin": "https://\(host)", "path": url.path, "fixture": local, "site": site.rawValue,
             "keepPrevious": retention == .full, "readAnswer": retention != .questions,
             "rules": rules.fields, "token": token, "conversation": fixture ?? "",
             "priorAck": previous.flatMap { $0.state == "complete" ? $0.id : nil } ?? "",
-            "nextID": UUID().uuidString, "ack": last.flatMap { $0.finished || $0.state == "question" ? $0.id : nil } ?? ""
+            "nextID": nextID, "ack": last.flatMap { $0.finished || $0.state == "question" ? $0.id : nil } ?? ""
         ]
         let value = try await view.callAsyncJavaScript(script, arguments: args, in: nil, contentWorld: .defaultClient)
         try Task.checkCancellation()
-        guard documentRevision == revision, view.url == url, let data = value as? [String: Any] else { return "等待聊天页面" }
+        guard sequence == pollRevision, documentRevision == revision, !view.isLoading, view.url == url,
+              destination.allows(view, fixture: fixture), let data = value as? [String: Any] else { return "等待聊天页面" }
         let event = try JSONDecoder().decode(Event.self, from: JSONSerialization.data(withJSONObject: data))
         // The same poll can be the first sighting of the new prompt and the
         // final confirmation of its predecessor, before the two slots rotate.
         if retention == .full, let prior = event.prior, let old = (last?.id == prior.id ? last : previous),
            old.id == prior.id, old.conversation == cid,
            old.state != "complete", !prior.answer.isEmpty, prior.answer.utf8.count <= 4_000_000 {
-            let confirmed = LocalTurn(id: old.id, site: old.site, conversation: cid,
-                                      prompt: old.prompt, answer: prior.answer, state: "complete")
-            try store.save(confirmed)
+            let confirmed = old.updating(answer: prior.answer, state: "complete")
+            try persist(confirmed)
             if last?.id == old.id { last = confirmed } else { previous = confirmed }
         }
         // An in-flight reply can still complete while an unrelated Enter
         // remains unconfirmed. Persist it before reporting the pending gesture.
-        let progress = try apply(event, cid: cid, url: url, local: local)
+        let progress = try apply(event, cid: cid, url: url, local: local, nextID: nextID)
         switch event.notice ?? event.status {
         case "unconfirmed": return "未能确认上一次提交，可能漏记。请核对官网和本地记录。"
         case "submitting": return "等待官网确认提问"
@@ -146,7 +229,7 @@ final class LiveRecorder {
         }
     }
 
-    private func apply(_ event: Event, cid: String, url: URL, local: Bool) throws -> String {
+    private func apply(_ event: Event, cid: String, url: URL, local: Bool, nextID: String) throws -> String {
         switch event.status {
         case "changed", "missing", "different":
             return "页面已变化，暂时无法确认回答"
@@ -160,18 +243,13 @@ final class LiveRecorder {
               (event.answer?.utf8.count ?? 0) <= 4_000_000 else { throw Failure.invalidEvent }
 
         if last?.id != id {
-            let turn = LocalTurn(id: id, site: site.rawValue, conversation: cid,
-                                 prompt: prompt, answer: nil, state: "pending")
-            if retention == .full {
-                try store.save(turn)
-                previous = last
-            } else {
-                let input = LocalTurn(id: id, site: site.rawValue, conversation: cid, prompt: prompt,
-                                      answer: nil, state: "question")
-                try store.save(input)
-                if retention == .questions { last = input; return summary(input) }
-            }
-            last = turn
+            guard id == nextID else { throw Failure.invalidEvent }
+            let input = LocalTurn(id: id, site: site.rawValue, conversation: cid, prompt: prompt, answer: nil,
+                                  state: retention == .full ? "pending" : "question", origin: destination.origin)
+            try persist(input)
+            if retention == .full { previous = last }
+            last = retention == .curated ? input.updating(answer: nil, state: "pending") : input
+            if retention == .questions { return summary(input) }
         }
         guard let saved = last, saved.conversation == cid, saved.prompt.utf8.elementsEqual(prompt.utf8)
         else { throw Failure.invalidEvent }
@@ -180,9 +258,8 @@ final class LiveRecorder {
         if !final && text.utf8.count <= (saved.answer?.utf8.count ?? 0) {
             return summary(saved)
         }
-        let updated = LocalTurn(id: id, site: site.rawValue, conversation: cid, prompt: prompt,
-                                answer: text, state: final ? "complete" : "partial")
-        if retention == .full { try store.save(updated) }
+        let updated = saved.updating(answer: text, state: final ? "complete" : "partial")
+        if retention == .full { try persist(updated) }
         last = updated
         return summary(updated)
     }

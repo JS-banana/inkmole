@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "AmberKeeper Validation",
+  "name": "Inkmole Verify",
   "version": "1.0",
   "permissions": ["webRequest", "nativeMessaging"],
   "host_permissions": ["http://127.0.0.1/*", "https://127.0.0.1/*"],

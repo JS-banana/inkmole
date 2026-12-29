@@ -3,8 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.amberkeeper.macos.dev</string>
-    <key>CFBundleExecutable</key><string>AmberKeeperDev</string>
-    <key>CFBundleName</key><string>AmberKeeper Dev</string>
+    <key>CFBundleExecutable</key><string>InkmoleDev</string>
+    <key>CFBundleName</key><string>Inkmole Dev</string>
+    <key>CFBundleDisplayName</key><string>Inkmole Dev</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleIconFile</key><string>Inkmole.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>NSHighResolutionCapable</key><true/>

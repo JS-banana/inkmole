@@ -3,8 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.amberkeeper.validation</string>
-    <key>CFBundleExecutable</key><string>AmberKeeperValidation</string>
-    <key>CFBundleName</key><string>AmberKeeper Validation</string>
+    <key>CFBundleExecutable</key><string>InkmoleVerify</string>
+    <key>CFBundleName</key><string>Inkmole Verify</string>
+    <key>CFBundleDisplayName</key><string>Inkmole Verify</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleIconFile</key><string>Inkmole.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSUIElement</key><true/>
