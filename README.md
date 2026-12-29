@@ -6,6 +6,8 @@
 
 在一个原生窗口里切换 ChatGPT、Claude 和 DeepSeek 官网。选择哪些问答留在自己的 Mac 上，日后凭几个字找回原话，读懂当时的想法，接着聊。
 
+[公共源码](https://github.com/JS-banana/inkmole) · [MIT 许可](LICENSE) · [离线体验](#在-mac-上试用)
+
 **开发版**打开聊天选站页。选站后才加载对应官网，每站每次启动默认不保存。可并排两站，也可以一边聊天一边查本机原话。书本入口保留离线阅读、检索、精选、已存回答对比。多目标发送只有本机演练。
 
 [定稿](docs/design.md)和[离线交互样机](docs/workspace/README.md)用于对照。按[实施路线](docs/plan.md)继续开发。回顾、后记、废纸篓和导出校验仅限合成示例。正式库、加密、迁移和真实多账号仍在设计阶段。
@@ -92,4 +94,10 @@ make check-bundles
 
 这些检查均无需真实账号。`make snapshots` 生成合成内容预览到 `.build/Previews/`。`make measure-history` 在临时 SQLite 库中分别测量 1 千、1 万、10 万轮的读取、分组、首屏离屏绘制、分页、查询 p95 和并发查询时的写入。`make measure-workspace` 只启动预览包，分开报告示例页面可输入等待、驻留切换、快照和空闲成本。`make check-residence` 检查三页静置后首次提交的归属。不要和其他构建并行测量。回环验证还需要 Rust 1.85+、系统 Python 3 和 OpenSSL。测试与回环验证只使用自有页面。没有发布包、自动更新或远端部署。
 
-[原生验证基线](docs/sites.md) · [回环和性能对照](docs/verification.md) · [MIT 许可](LICENSE)
+[原生验证基线](docs/sites.md) · [回环和性能对照](docs/verification.md)
+
+## 参与开发
+
+以 `main` 为基线，用独立分支发起 Pull Request。界面反馈请使用预览中的虚构对话，注明系统版本、窗口宽度和还原步骤。请勿上传真实聊天、账号、Cookie、数据库或包含这些信息的截图和日志。
+
+Inkmole 的代码和文档采用 [MIT 许可](LICENSE)。界面中的第三方名称与[标志](docs/naming.md)用于识别服务。这个独立项目没有获得各站官方背书。开源不改变各站的[接入与授权边界](docs/sites.md)。

@@ -4,7 +4,7 @@
 
 ## 下一次具体做什么
 
-1. 在独立的 `inkmole` 仓库核对 `git rev-parse --show-toplevel`、`git status -sb`、`git log -3 --oneline`，看现有差异和未跟踪文件。交接时是本地工作树，已有大量未提交实现、素材与文档，无远端。留在当前工作树，不从 HEAD 重建，不清理他人改动。用 `git worktree list`、`git remote` 和 [AGENTS.md](../AGENTS.md) 的实例检查确认现场。以接手时 Git 和运行现场为准。
+1. 在独立的 [inkmole](https://github.com/JS-banana/inkmole) 仓库核对 `git rev-parse --show-toplevel`、`git status -sb`、`git log -3 --oneline`，看现有差异和未跟踪文件。保留已有改动。用 `git worktree list`、`git remote` 和 [AGENTS.md](../AGENTS.md) 的实例检查确认现场。公开仓库采用 MIT 许可，按分支提交 PR 到 `main`。本次开仓与合入的授权不延伸到后续推送和发行。
 2. 读 [AGENTS.md](../AGENTS.md)、[CONTEXT.md](../CONTEXT.md)、本页和[设计定稿](design.md)。按当前任务再进[品牌规范](naming.md)、[产品选择](product.md)、[架构](architecture.md)。先看[窗口](images/workspace/web.png)及[三站组合](images/workspace/marks.png)右列。需要交互时按[离线样机说明](workspace/README.md)重放。没有旧聊天也能执行。
 3. 工程回归已闭环。下一项可由自愿参与者用 `make preview-study` 完成[离线找回任务](workspace/README.md)，检查真实输入法、VoiceOver、双页切列和回顾返回。没有参与者时不代填成绩。并行保留 P0.4 的渠道确认与 D2 的分项授权，不从旧记录推定许可。
 4. 每项交付一段可运行、可回退的改动。按[验证分组](#验证分组)检查，修复本段回归，在[验收](acceptance.md)补实测依据，更新本页的当前任务、状态与下一步，按需同步功能文档。持续模式下继续下一个可执行项，不停在“计划完成”或等待例行确认。若某个依赖未获准，写明阻塞和剩余工作，先推进独立任务。没有可做项再集中列明需要用户决定的事项。
