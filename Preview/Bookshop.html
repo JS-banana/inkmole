@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<title>__SERVICE__ · 离线示例</title>
+<style>
+:root { --bg: #fff; --rail: #f7f8f7; --text: #242928; --sub: #586262; --surface: #f1f3f2; --tint: #465b58; --edge: #d5dbd9 }
+body.claude { --bg: #fcfaf6; --tint: #b44929 }
+body.deepseek { --tint: #385fce }
+@media (prefers-color-scheme:dark) {
+  :root,body.claude { --bg: #1d2020; --rail: #181b1b; --surface: #2b3030; --text: #eff1f0; --sub: #b7c2c1; --tint: #47665f; --edge: #485451 }
+  body.claude { --tint: #b44929; --bg: #252421 }
+}
+@media (prefers-contrast:more) { :root { --edge: currentColor; --sub: currentColor } }
+* { box-sizing: border-box }
+body { color: var(--text);background: var(--bg);display:flex; height:100vh;overflow:hidden;margin:0;font:15px/1.65 -apple-system,sans-serif }
+aside { width:232px;flex:none;display:flex;flex-direction:column;background:var(--rail);padding:12px;z-index:1 }
+button { font:inherit;cursor:pointer;border:none;background:transparent;color:inherit;border-radius:8px;padding:5px 8px }
+button:hover,.active { border-radius:8px; background: color-mix(in srgb,var(--text) 9%,transparent) }
+aside span { padding:6px 9px;font-size:14px }
+aside small { margin:24px 9px 4px }
+small { color:var(--sub);font-size:12px }
+header { display:flex;align-items:center;gap:10px;font-size:16px;font-weight:600;min-height:52px;padding:4px 18px }
+header svg, header img { display:block; width:21px; height:21px; margin:0; object-fit:contain }
+aside header { justify-content:space-between;padding:0 2px 8px 9px }
+aside footer { margin-top:auto; padding:6px 9px }
+section { display:flex;min-width:0;flex:1;flex-direction:column }
+main { flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges }
+#transcript,.composer { margin:auto;max-width:718px;padding:12px 20px }
+.item { white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 21px }
+.question { margin-left:auto;max-width:85%;width:fit-content;padding:10px 16px;border-radius:17px 17px 5px 17px;background:var(--surface) }
+img { display:block;width:100%;max-height:245px;object-fit:cover;margin-top:14px;border-radius:14px }
+.composer { width:100%;padding-bottom:20px }
+.box { border:1px solid var(--edge);border-radius:20px;padding:12px;box-shadow:0 4px 14px #00000008 }
+.box:focus-within { border-color:var(--sub) }
+textarea,[contenteditable] { display:block;width:100%;min-height:49px;max-height:116px;overflow:auto;border:0;padding:2px;color:inherit;background:transparent;outline:none;font:15px/1.5 -apple-system;white-space:pre-wrap;resize:none }
+.box footer { display:flex;align-items:center;justify-content:space-between;margin-top:6px }
+#send { background:var(--tint);color:white;border-radius:50%;height:32px;width:32px;font-size:19px;line-height:1;padding:0 }
+#open-nav, .closed aside { display:none }
+.closed #open-nav,.closed .inside-mark { display:block }
+.inside-mark { display:none; line-height:1 }
+@media (max-width:760px) {
+  aside { position:absolute;inset:0 auto 0 0;box-shadow:4px 0 16px #0002 }
+  body:not(.expanded) aside { display:none }
+  #open-nav, .inside-mark { display:block }
+  #transcript { padding-top:0 }
+  .item { margin-bottom:17px }
+  .composer { padding-top:6px;padding-bottom:12px }
+}
+</style>
+<body>
+<aside>
+  <header><span aria-hidden="true">__MARK__</span><button id="nav-toggle" aria-label="收起站内导航">◧</button></header>
+  <small>最近对话 · 示例</small><span class="active" id="topic"></span>
+  <span>书店的名字</span><span>整理家庭相册</span><span>旅行清单</span>
+  <footer><small>虚构账号 · 仅供演示</small></footer>
+</aside>
+<section>
+  <header><button id="open-nav" aria-label="展开站内导航">◧</button><span class="inside-mark" aria-hidden="true">__MARK__</span>__SERVICE__</header>
+  <main><div id="transcript"></div></main>
+  <div class="composer"><div class="box">
+    <div id="composer"></div>
+    <footer><small>离线模拟网页 · 仅输入虚构内容</small><button id="send" data-testid="send-button" aria-label="发送">↑</button></footer>
+  </div></div>
+</section>
+<script>
+const service = "__SERVICE__", chat = service === "ChatGPT", claude = service === "Claude";
+const byID = id => document.getElementById(id);
+document.body.classList.add(service.toLowerCase());
+byID("topic").innerText = chat ? "开业明信片" : claude ? "周六开门的理由" : "试营业清单";
+byID("nav-toggle").onclick = () => { document.body.classList.add("closed"); document.body.classList.remove("expanded") };
+byID("open-nav").onclick = () => { document.body.classList.remove("closed"); document.body.classList.add("expanded") };
+const editor = document.createElement(claude ? "div" : "textarea");
+editor.id = chat ? "prompt-textarea" : "message";
+editor.setAttribute("aria-label", service + " 示例输入");
+if (claude) { editor.contentEditable = "true"; editor.setAttribute("role","textbox") }
+else editor.rows = 2;
+editor.spellcheck = false;
+byID("composer").replaceWith(editor);
+editor.setAttribute("data-composer", "");
+const transcript = byID("transcript"), main = document.querySelector("main"), send = byID("send");
+function append(user, text) {
+  const row = document.createElement("div");
+  row.className = "item " + (user ? "question" : "reply");
+  if (chat) row.dataset.turn = user ? "user" : "assistant";
+  else if (claude && user) row.dataset.testid = "user-message";
+  else if (!claude) row.classList.add("ds-message");
+  const content = document.createElement("div");
+  if (!user) {
+    row.dataset.isStreaming = "false";
+    content.className = chat ? "markdown" : claude ? "font-claude-response" : "ds-markdown";
+  }
+  content.textContent = text;
+  row.append(content);
+  transcript.append(row);
+  return row;
+}
+const sample = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("__ENTRIES__"), c => c.charCodeAt(0))));
+sample.forEach(([q,a],i) => {
+  append(true,q);
+  const row = append(false,a);
+  if (chat && !i) {
+    const pic = new Image();
+    pic.src = "data:image/png;base64,__POSTCARD__";
+    pic.alt = "海边书店明信片 · 图片未归档";
+    row.append(pic);
+  }
+});
+const initial = chat ? "再短一点，把周六留下。" : claude ? "我想邀请外婆来剪彩，" : "";
+const setText = text => { if (claude) editor.textContent = text; else editor.value = text };
+setText(initial);
+let pending;
+function finish() {
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pending.row.dataset.isStreaming = "false";
+  pending = null;
+  send.removeAttribute("aria-busy");
+  send.dataset.testid = "send-button"; send.setAttribute("aria-label", "发送"); send.textContent = "↑";
+}
+function submit() {
+  if (pending) { finish(); return }
+  const text = claude ? editor.innerText : editor.value;
+  if (!text.trim()) return;
+  append(true, text);
+  setText("");
+  const response = chat ? "周六，来海边翻一页。" : claude ? "把第一张邀请函夹进她最爱的那本书里。" : "先留出窗边的位置，周六再摆一张小桌。";
+  const row = append(false, response.slice(0,4));
+  row.dataset.isStreaming = "true";
+  pending = {row, timer: setTimeout(() => { row.firstChild.textContent = response; finish() },1800)};
+  send.dataset.testid = "stop-button"; send.setAttribute("aria-label","停止"); send.textContent = "■";
+  send.setAttribute("aria-busy","true");
+  main.scrollTop = main.scrollHeight;
+  editor.focus();
+}
+send.onclick = submit;
+editor.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault(); if (!pending) submit();
+  }
+});
+</script></body></html>

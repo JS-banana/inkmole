@@ -46,6 +46,7 @@ nonisolated struct LocalTurn: Equatable, Identifiable, Sendable {
         case "complete": "已保存"
         case "partial": "部分回答"
         case "question": "仅存提问"
+        case "removed": "回答已移除"
         default: "未确认回答"
         }
     }
@@ -54,6 +55,7 @@ nonisolated struct LocalTurn: Equatable, Identifiable, Sendable {
 @MainActor
 final class RecordStore {
     private enum Failure: Error { case unavailable, invalidTurn, conflictingUpdate, unreadable }
+    var onCommit: ((LocalTurn) -> Void)?
     private let db: OpaquePointer
 
     private let url: URL
@@ -144,6 +146,21 @@ final class RecordStore {
         return statement
     }
 
+    /// Revalidate a cached handle before enabling observation. Do not open or create a replacement.
+    func checkAccess() throws {
+        let statement = try prepare("SELECT sequence FROM turns LIMIT 0")
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.unavailable }
+    }
+
+    /// Compare only on this handle. A data_version read also checks the pinned file identity.
+    func dataVersion() throws -> Int64 {
+        let statement = try prepare("PRAGMA data_version")
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw Failure.unavailable }
+        return sqlite3_column_int64(statement, 0)
+    }
+
     func save(_ turn: LocalTurn) throws {
         guard turn.state != "kept" else { throw Failure.invalidTurn }
         try write(turn, action: .capture)
@@ -210,6 +227,7 @@ final class RecordStore {
               sqlite3_bind_text(statement, 6, turn.state, -1, copy) == SQLITE_OK,
               sqlite3_step(statement) == SQLITE_DONE else { throw Failure.unavailable }
         guard sqlite3_changes(db) == 1 else { throw Failure.conflictingUpdate }
+        onCommit?(turn)
     }
 
     struct Cursor {

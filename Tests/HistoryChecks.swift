@@ -225,6 +225,9 @@ func checkOrderedParallelSearch() async throws {
                   answer: index.isMultiple(of: 5) ? "Café Mac\0答 ＡＢ" : "汉\0字", state: "complete")
     }
     let history = History(rows)
+    let grouped = await history.search("", site: nil, savedOnly: false, scope: .all)
+    try require(grouped.count == history.threads.count && Set(grouped.map(\.id)).count == grouped.count,
+                "An empty large query groups conversations once rather than once per search partition")
     for query in terms {
         let literal = query.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) }
         func original(_ text: String) -> String {

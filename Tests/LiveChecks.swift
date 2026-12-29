@@ -446,13 +446,14 @@ func checkAccountEvents() async throws {
     let next = try library.submit(f.prompt, eventID: UUID(), on: current)
     try require(next.turn != old.turn && next.answerVersion != old.answerVersion,
                 "I03 a repeated question gets a new submission and answer version")
-    model.page = .browser(.claude)
+    model.currentSite = .claude
+    model.page = .web
     try library.receive("甲的部分", complete: false, revision: 2, for: next)
     try require((try? library.receive("更早但更长的回执", complete: true, revision: 1, for: next)) == nil &&
                 (try? library.receive("短", complete: true, revision: 3, for: next)) == nil,
                 "I03 receipt ordering and progress cannot be inferred from length alone")
     try library.receive("甲的部分及尾段", complete: true, revision: 4, for: next)
-    try require(model.page == .browser(.claude) && model.history.rows[0].reference == next.turn &&
+    try require(model.page == .web && model.currentSite == .claude && model.history.rows[0].reference == next.turn &&
                 model.history.rows[0].answer == "甲的部分及尾段" && library.isCurrent(c) &&
                 (try? library.comparisonRows(in: c)) == [f.rows[4]],
                 "I06 authorized A completes while C stays in front and C comparison stays local")

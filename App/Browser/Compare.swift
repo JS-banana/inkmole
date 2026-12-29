@@ -56,11 +56,11 @@ struct PageComparison {
         }
     }
 
-    static func read(_ page: AccountPage, rules: SiteRules) async throws -> PageComparison? {
+    static func read(_ page: AccountPage, rules: SiteRules, limitToQuestions: Bool = false) async throws -> PageComparison? {
         let context = page.context
         let remote = context.conversation.remote
         return try await read(page.view, site: context.owner.site, rules: rules, fixture: remote,
-                              limitToQuestions: context.policy == .questions || context.policy == .curated,
+                              limitToQuestions: limitToQuestions || context.policy == .questions || context.policy == .curated,
                               isCurrent: { page.allows(page.view, fixture: remote) }) { _ in
             try page.library.comparisonRows(in: context)
         }
@@ -79,7 +79,7 @@ struct PageComparison {
         }
         // A visible slice cannot reliably identify the exact missing answer.
         // For mixed scopes, compare prompts only across the whole page.
-        let limited = limitToQuestions || records.contains { $0.state == "question" }
+        let limited = limitToQuestions || records.contains { $0.state == "question" || $0.state == "removed" }
         let arguments: [String: Any] = [
             "readAnswer": !limited,
             "origin": "https://\(host)", "path": url.path, "fixture": local,

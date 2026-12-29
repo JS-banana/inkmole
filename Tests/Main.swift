@@ -7,6 +7,12 @@ struct Checks {
         app.setActivationPolicy(.accessory)
         Task {
             do {
+                if let index = CommandLine.arguments.firstIndex(of: "--check-residence") {
+                    guard CommandLine.arguments.indices.contains(index + 1), let seconds = Int(CommandLine.arguments[index + 1]),
+                          (5...3600).contains(seconds) else { exit(2) }
+                    try await checkResidence(seconds: seconds)
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--measure-thread") {
                     try measureLongThreads()
                     exit(0)
@@ -18,6 +24,26 @@ struct Checks {
                 try checkBrand()
                 if CommandLine.arguments.contains("--check-brand") { exit(0) }
                 let rules = try SiteRules.load(Bundle.main.url(forResource: "Rules", withExtension: "json")!)
+                try await checkWorkspace()
+                try await checkBookshopJourney()
+                try await checkSearchStudy()
+                try await checkLookup()
+                try await checkWebsitePair()
+                try checkRecap()
+                try checkRecapIsolation()
+                try checkReversibleRecords()
+                try await checkTrashDuringCapture()
+                try checkClearedSample()
+                try checkExportMatrix()
+                try checkExportInvalidation()
+                try checkMarkedInput()
+                try await checkHistoryFeed()
+                try checkSnapshotOffsets()
+                try await checkRecording()
+                try await checkRecordingFault()
+                try await checkIdleObservation()
+                try await checkIdleRenewal(rules)
+                try checkRecordingOwners()
                 try checkReadingNavigation()
                 try checkComparisonPairs()
                 try checkMissingLibrary()

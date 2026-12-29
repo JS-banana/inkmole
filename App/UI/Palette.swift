@@ -29,15 +29,9 @@ struct Palette: Sendable {
     var action: Color { color(0x146358, 0x91decb) }
     var onAction: Color { color(0xffffff, 0x0e2824) }
 
-    func service(_ name: String) -> Color {
-        if strong { return text }
-        switch name {
-        case "ChatGPT": return accent
-        case "Claude": return color(0x98502a, 0xf3a87d)
-        case "DeepSeek": return color(0x365ea2, 0xa5beff)
-        default: return secondary
-        }
-    }
+    var chrome: Color { color(0xf8faf9, 0x202628) }
+    var switchTrack: Color { color(0xe9eeec, 0x171c1d) }
+    var switchFace: Color { color(0xffffff, 0x3c4847) }
 }
 
 extension EnvironmentValues {
@@ -63,6 +57,7 @@ struct ActionStyle: ButtonStyle {
 }
 
 struct GlyphButton: View {
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.ink) private var ink
     let symbol: String
     let title: String
@@ -75,12 +70,15 @@ struct GlyphButton: View {
             Image(systemName: symbol).font(.system(size: 14, weight: .medium))
                 .frame(width: 31, height: 31)
                 .foregroundStyle(active ? ink.accent : ink.secondary)
-                .background(hovering ? ink.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .opacity(enabled ? 1 : 0.45)
+                .background(active ? ink.selected : hovering ? ink.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(ink.strong && active ? ink.accent : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .help(title)
     }
 }
@@ -88,20 +86,81 @@ struct GlyphButton: View {
 struct ServiceMark: View {
     @Environment(\.ink) private var ink
     let name: String
+    var size: CGFloat = 16
 
     var body: some View {
-        Image(systemName: symbol)
-            .foregroundStyle(ink.service(name))
-            .accessibilityHidden(true)
+        Group {
+            if let site = Site(rawValue: name), let mark = Brand.marks[site] {
+                Image(nsImage: mark)
+                    .renderingMode(site == .chatGPT ? .template : .original)
+                    .resizable().interpolation(.high).scaledToFit()
+                    .foregroundStyle(ink.text)
+                    .frame(width: site == .chatGPT ? size * 0.86 : size)
+            } else {
+                Image(systemName: "text.bubble").foregroundStyle(ink.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel(name)
+    }
+}
+
+struct ServiceSwitcher: View {
+    @Environment(\.ink) private var ink
+    let current: Site?
+    var second: Site?
+    let status: (Site) -> String
+    let choose: (Site) -> Void
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Site.allCases, id: \.self) { site in
+                ServiceButton(site: site, title: site.rawValue + " · " + status(site),
+                              active: site == current, paired: site == second && site != current) {
+                    choose(site)
+                }
+            }
+        }
+        .padding(3)
+        .background(ink.switchTrack, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+}
+
+private struct ServiceButton: View {
+    @Environment(\.ink) private var ink
+    @State private var hovered = false
+    let site: Site
+    let title: String
+    let active: Bool
+    let paired: Bool
+    let choose: () -> Void
+
+    private var face: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let fill: Color = active ? ink.switchFace : (hovered ? ink.hover : .clear)
+        let border = StrokeStyle(lineWidth: 1.2, dash: paired ? [2, 2] : [])
+        return shape.fill(fill)
+            .shadow(color: Color.black.opacity(active && !ink.strong ? 0.1 : 0), radius: 1.4, y: 1)
+            .overlay {
+                if paired || (active && ink.strong) { shape.strokeBorder(ink.accent, style: border) }
+            }
+            .overlay(alignment: .bottom) {
+                if active { Capsule().fill(ink.accent).frame(width: 12, height: 2).offset(y: 2) }
+            }
     }
 
-    private var symbol: String {
-        switch name {
-        case "ChatGPT": "bubble.left.and.bubble.right"
-        case "Claude": "sun.max"
-        case "DeepSeek": "water.waves"
-        default: "text.bubble"
+    var body: some View {
+        Button(action: choose) {
+            ServiceMark(name: site.rawValue, size: site == .deepSeek ? 23 : 21)
+                .frame(width: 36, height: 30)
+                .background(face).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title)
+        .accessibilityValue(active ? "当前站点" : paired ? "并排站点" : "")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .help(title + "　⌘" + String((Site.allCases.firstIndex(of: site) ?? 0) + 1))
     }
 }
 
@@ -110,7 +169,7 @@ struct SiteLabel: View {
     var size: CGFloat = 13
     var body: some View {
         HStack(spacing: 6) {
-            ServiceMark(name: name)
+            ServiceMark(name: name, size: size + 2).accessibilityHidden(true)
             Text(name)
         }
         .font(.system(size: size, weight: .medium))

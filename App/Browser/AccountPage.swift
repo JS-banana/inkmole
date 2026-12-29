@@ -25,6 +25,13 @@ struct AccountPage {
         return next
     }
 
+    func afterVisibilityChange() -> AccountPage? {
+        guard let updated = library.disabledContext(after: context) else { return nil }
+        var next = self
+        next.context = updated
+        return next
+    }
+
     func allows(_ candidate: WKWebView, fixture: String?) -> Bool {
         candidate === view && !view.isLoading && document.ready && view.url?.absoluteString == "about:blank" &&
         fixture == context.conversation.remote && library.isCurrent(context)

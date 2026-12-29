@@ -104,6 +104,40 @@ func measureLongThreads() throws {
     }
 }
 
+/// Keep UI availability, first *complete* projection and a no-change return separate.
+private func measureFeed(_ store: RecordStore, count: Int) async throws {
+    let source = HistoryFeed(store: store)
+    defer { source.close() }
+    var ready: History?
+    var publications = 0
+    source.onUpdate = { update in
+        if case let .ready(history) = update { ready = history; publications += 1 }
+    }
+    let start = ContinuousClock.now
+    try source.refresh()
+    let first = milliseconds(start)
+    let deadline = start + .seconds(10)
+    var largestGap = first
+    var prior = ContinuousClock.now
+    while ready == nil && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+        let now = ContinuousClock.now
+        largestGap = max(largestGap, milliseconds(prior, now))
+        prior = now
+    }
+    let total = milliseconds(start)
+    guard ready?.rows.count == count else { throw MeasureFailure.unexpectedCount }
+    var warm: [Double] = []
+    for _ in 0..<30 {
+        let start = ContinuousClock.now
+        try source.refresh()
+        warm.append(milliseconds(start))
+    }
+    guard publications == 1 else { throw MeasureFailure.unexpectedCount }
+    print("FEED", count, "ms first call", quantile([first], 1), "complete", quantile([total], 1),
+          "max observed 1ms interval", quantile([largestGap], 1), "warm p95", quantile(warm, 0.95))
+}
+
 func measureHistory() async throws {
     for count in [1_000, 10_000, 100_000] {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -156,6 +190,7 @@ func measureHistory() async throws {
         for (index, sample) in samples.enumerated() {
             print("QUERY", count, "hits", queries[index].1, "ms p50", quantile(sample, 0.5), "p95", quantile(sample, 0.95))
         }
+        try await measureFeed(store, count: count)
         if count == 100_000 { try await measureWrites(store, history) }
     }
     try measureLongThreads()

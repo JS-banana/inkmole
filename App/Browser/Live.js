@@ -40,7 +40,8 @@ function isComposerSend(el, button) {
   return false;
 }
 
-if (session?.token !== token) {
+const alreadyListening = session?.token === token;
+if (!alreadyListening) {
   session?.events.abort();
   const events = new AbortController();
   session = { token, events, turn: null, expires: 0 };
@@ -92,6 +93,7 @@ if (session?.token !== token) {
       prompt, at: Date.now(), from: current(), count: questions.length,
       user: questions.at(-1)?.node, reply: tail && !tail.user ? tail.node : null
     };
+    session.wake?.();
   };
   for (const type of ["keydown", "pointerdown", "click", "submit"])
     document.addEventListener(type, remember, {capture: true, signal: events.signal});
@@ -110,8 +112,34 @@ if (session.turn && session.turn.cid !== cid) session.turn = session.previous = 
 if (session.previous?.id === priorAck) session.previous = null;
 const notice = () => session.candidate ? "submitting" : session.warningFor === cid ? "unconfirmed" : "ready";
 
+// In an otherwise idle document, wait for a confirmed gesture candidate,
+// visibility change, cancellation, or a short renewal deadline. Never scan
+// old messages while waiting. The next host poll revalidates the source.
+if (waitWhenIdle && alreadyListening && !session.candidate && !session.turn &&
+    !session.previous && !session.offer && !session.warningFor && !session.wake) {
+  const awakened = await new Promise(resolve => {
+    const signal = session.events.signal;
+    const finish = active => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      document.removeEventListener("visibilitychange", wake);
+      if (session.wake === wake) delete session.wake;
+      resolve(active);
+    };
+    const wake = () => finish(true);
+    const abort = () => finish(false);
+    // A renewal is a wake, not a cancellation. Re-arm promptly; otherwise
+    // every timeout adds the ordinary polling interval to a nearby submission.
+    const timer = setTimeout(wake, 1550);
+    session.wake = wake;
+    signal.addEventListener("abort", abort, {once:true});
+    document.addEventListener("visibilitychange", wake, {once:true});
+  });
+  return {status:notice(), awakened};
+}
 // Refresh the gesture listener while idle without walking the chat history.
-if (!cid || (!session.candidate && !session.turn)) return {status:notice()};
+if (!cid || (!session.candidate && !session.turn))
+  return {status:notice(), awakened:waitWhenIdle && !alreadyListening};
 const {items, strategy, pending} = snapshot();
 const last = items.findLastIndex(item => item.user);
 const user = items[last]?.node;
@@ -198,4 +226,4 @@ const result = last + 2 === items.length ? readReply(turn, items[last + 1], pend
 if (result?.complete && !keepPrevious) {
   session.offer = {cid, id:turn.id, node:turn.node, reply:turn.reply, prompt:turn.prompt};
 }
-return {status:"turn", id:turn.id, prompt:turn.prompt, conversation:cid, notice:notice(), prior, ...result};
+return {status:"turn", id:turn.id, prompt:turn.prompt, conversation:cid, notice:notice(), prior, generating:pending, ...result};

@@ -115,6 +115,10 @@ struct SavedComparisonView: View {
                     Label("同题演练", systemImage: "play.rectangle")
                 }.buttonStyle(ActionStyle()).help("仅在本机模拟，不发送至官网")
             }
+            if model.comparison.choiceRemoved {
+                Label("之前选用的回答已移除", systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(ink.secondary).padding(.vertical, 8)
+            }
             if let common { SharedQuestion(text: common) }
             if turns.isEmpty {
                 Spacer()
@@ -150,6 +154,13 @@ struct SavedComparisonView: View {
                                 Text(turn.savedLabel).font(.system(size: 12)).foregroundStyle(ink.secondary)
                             }
                             Spacer()
+                            if model.canManageSamples && turn.finished {
+                                let chosen = model.comparison.chosen == turn.reference
+                                GlyphButton(symbol: chosen ? "checkmark.circle.fill" : "checkmark.circle",
+                                            title: chosen ? "取消本次选用" : "本次演练选用", active: chosen) {
+                                    model.chooseSample(turn)
+                                }
+                            }
                             GlyphButton(symbol: "xmark", title: "移出 " + turn.site + " 的第 " +
                                         String(model.history.position(of: turn) ?? 1) + " 轮回答") {
                                 model.toggleComparison(turn)
@@ -258,7 +269,7 @@ struct RehearsalView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                    Text(site.rawValue)
+                                    SiteLabel(name: site.rawValue)
                                 }.frame(minWidth: 100, minHeight: 33)
                             }.buttonStyle(ActionStyle(selected: chosen)).accessibilityAddTraits(chosen ? .isSelected : [])
                         }

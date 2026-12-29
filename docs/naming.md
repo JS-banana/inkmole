@@ -2,7 +2,7 @@
 
 **唯一产品名为 Inkmole。** 中文与英文界面均使用这一写法，首字母大写，连写，不另取中文名。菜单动作和模式说明随语言本地化，如「关于 Inkmole」「退出 Inkmole」「离线阅读」。开发、预览、测试、验证是构建渠道，保留渠道标识以区分窗口和应用包。
 
-**设计已定，原生应用仍待更新。** 06E 应用图标已接入四种构建。现有中文显示名和站点占位图形仍留在原生代码中，实施顺序见[路线图](plan.md)。
+**原生应用已使用统一名称。** 06E 图标和三个服务标志来自仓库原图。[构建验收](acceptance.md)记录各渠道和外观检查。
 
 ## 应用图标 · 06E 睁眼抱纸条
 
@@ -26,22 +26,22 @@
 | Claude | [claude.png](workspace/assets/claude.png) | 橙色放射形 |
 | DeepSeek | [deepseek.png](workspace/assets/deepseek.png) | 蓝色鲸鱼 |
 
-这些素材用于离线样机与后续原生接入。当前 [ServiceMark 和 SiteLabel](../App/UI/Palette.swift) 仍用对话气泡、太阳和波浪等系统符号。实施时统一核对站点切换、记录来源、阅读和对比中的标志。组合底板只用于切换，正文中的来源标志不带选中效果。官网内部保留各站自身的导航与标识。
+[ServiceMark、SiteLabel 和组合切换器](../App/UI/Palette.swift) 共享 [Brand](../App/Brand/Brand.swift) 按站点枚举加载的三张图。仅 ChatGPT 使用模板前景，另外两站保留图片原色。站名不参与拼接资源路径。切换器单独提供当前短线和并排虚线，列表与正文保留来源名称。
 
-## 原生显示名迁移
+[![原生浅色、深色及增强对比标志](images/native/service-marks.png)](images/native/service-marks.png)
 
-下表记录现有构建。中文列为待替换的旧文案，包文件名保持原样。
+## 原生显示名与菜单
 
-| 渠道 | 现有中文显示（待替换） | 英文显示与包名（省略 .app） |
-| --- | --- | --- |
-| 开发和离线阅读 | 小矿灯开发版 | Inkmole Dev |
-| 合成示例 | 小矿灯预览版 | Inkmole Preview |
-| 行为测试 | 小矿灯测试版 | Inkmole Tests |
-| 受控回环 | 小矿灯验证版 | Inkmole Verify |
+| 渠道 | 三种语言共用的显示名与包名（省略 .app） |
+| --- | --- |
+| 开发和离线阅读 | Inkmole Dev |
+| 合成示例 | Inkmole Preview |
+| 行为测试 | Inkmole Tests |
+| 受控回环 | Inkmole Verify |
 
-1. **资源与打包。** [英文资源](../App/Brand/en.lproj/Brand.strings)的 `product` 已为 Inkmole。[中文资源](../App/Brand/zh-Hans.lproj/Brand.strings)仍用旧名。[configure.sh](../App/Brand/configure.sh) 为简繁中文复制同一套菜单资源，并另行生成带旧名的 `InfoPlist.strings`。实施时同步更新短名与本地化的 `CFBundleName`、`CFBundleDisplayName`，不直接修改生成文件。
-2. **界面与验证页。** [Brand.swift](../App/Brand/Brand.swift) 分别读取短名与渠道显示名。复核[侧栏](../App/UI/WorkbenchView.swift)、[窗口、应用菜单与关于面板](../App/Application.swift)、[合成预览](../Preview/Gallery.swift)和[回环网页](../Validation/WebKit/Chat.html)的标题及页眉。既有验收截图记录当时状态。
-3. **测试。** [Tests/BrandChecks.swift](../Tests/BrandChecks.swift) 和 [Makefile](../Makefile) 的 `check-brand` 目前仍按旧中文名断言。实施时同步更新预期，使用 `make check-brand` 核对 `en`、`zh-Hans`、`zh-Hant` 三种环境下的 Inkmole、渠道、菜单与模式说明。测试须独立核对期望语言，不能再从产品名推断本地化成功。保留图标和资料库路径校验。Dev、Preview、Verify 还需单独检查实际构建资源。
+[英文](../App/Brand/en.lproj/Brand.strings)、[简体](../App/Brand/zh-Hans.lproj/Brand.strings)、[繁体](../App/Brand/zh-Hant.lproj/Brand.strings)分别维护模式、菜单动作和简介。[打包脚本](../App/Brand/configure.sh)从渠道生成相同的短包名与显示名。窗口、关于面板和应用菜单用带渠道的显示名。验证页另标「本机验证」。
+
+`make check-brand` 在独立进程指定语言，分别校验实际选择、菜单动词、模式、资源和固定数据身份。构建四包后运行 `make check-bundles`，逐包检查签名、标识、名称及资源字节。若构建时指定 `MAC_APP`，检查时也传入相同路径。该命令不运行开发版。
 
 ## 兼容性边界
 
