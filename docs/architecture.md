@@ -20,6 +20,12 @@
 
 正常构建与启动前按 Bundle ID 查找存活实例，包含旧路径。开发版仍在运行时，可在根目录用 `make app-build MAC_APP=".build/Review/Inkmole Dev.app"` 编译和验签，不能另起开发实例。应用启动也按 Bundle ID 判重。保留旧的 `__amberKeeperLive` 作为隔离脚本与宿主约定，回环实验的保留域名、原生消息 ID 不随展示名改写。
 
+### 开发版测试包
+
+单机 `make app-build` 默认编译当前架构。退出开发版后，`make package-dev` 在[独立临时目录](../App/Brand/package-dev.sh)中复用相同目标，分别以 `-O` 构建 arm64 和 x86_64。用 `lipo` 合并后对通用应用重新临时签名，复查品牌、语言和开发身份。ZIP 和 DMG 均带 MIT 许可，DMG 另含「应用程序」快捷方式。[产物检查](../Tests/CheckDevPackage.sh)比对 SHA-256 清单、解开 ZIP、只读挂载 DMG，检查两份应用的架构、签名、可执行权限和内容一致性，随后卸载。整个过程不启动开发版。
+
+[Native validation](../.github/workflows/ci.yml) 保留原有 PR 和手动检查。[Build Inkmole Dev](../.github/workflows/build.yml) 对涉及打包的 PR 仅验证，推送到 `main` 或手动触发时先执行优化版离线测试。成功后只上传 `.build/Packages/` 中两份指定归档和 `SHA256SUMS`，按提交和重跑次数区分，保留 30 天。工作流只读仓库内容。包内开发身份、资料库和登录分区与本机开发版相同，未引入正式签名、公证、Release 或更新服务。
+
 ## 运行中的原生项目
 
 AppKit 管理单一窗口、菜单和系统生命周期，SwiftUI 负责浏览器外围的交互与阅读，WKWebView 渲染官网，系统 SQLite 管理开发资料库。保留原验证项目的 Swift 6 本机构建命令，不引入第三方依赖。开发包使用本机临时签名，目标 macOS 15.4 及以上。正式签名、App Sandbox 与分发渠道另行决策。

@@ -1,6 +1,6 @@
 # Inkmole 实施路线与交接
 
-**当前任务　W1–W8 已在获准范围内验收，P1.1 待自愿参与者实测。** 参见[联合验收与性能](acceptance.md#native-verification)、[各段证据](acceptance.md)和[定稿](design.md)。D2 仍需分项授权。
+**当前任务　W1–W8 已在获准范围内验收，P1.1 待自愿参与者实测。** 可用[通用开发包](../README.md#下载开发版)复核 Dev 构建。[离线找回任务](workspace/README.md)仍使用合成预览。参见[联合验收与性能](acceptance.md#native-verification)、[各段证据](acceptance.md)和[定稿](design.md)。D2 仍需分项授权。
 
 ## 下一次具体做什么
 
@@ -35,6 +35,7 @@
 - **网页与隔离**　`make verify`、`make verify SWIFT_FLAGS=-O`。归属、撤权、权限及并排还需 `make check-isolation`、`make preview-accounts`。用 `make check-residence` 复核三站静置后首句的归属与留存范围。仅用合成页面和自有回环。默认非持久，[既有跨进程用例](../Validation/WebKit/Profiles.swift)用两个本次生成的临时持久 UUID，结束核对两份均移除。按[隔离用例](data/scenarios.md)检查失效前后的数据。
 - **检索**　`make preview-long` 和 `make measure-history`，对照[基线](acceptance.md)。区分加载、查询、渲染和页面可交互时间。另用 `make measure-workspace` 在独立预览进程中测四种场景，按[方法](verification.md)排除编译和其他预览干扰。
 - **每段收尾**　核对本地链接、命令、状态、`git diff --check`、`git status -sb`、未跟踪素材与进程。失败写清复现、影响、已试办法和下一可做项。勿回滚既有工作。
+- **开发包**　退出开发版后运行 `make package-dev`。从 [Actions](../.github/workflows/build.yml) 下载时解开外层包，把解压目录作为参数传给 `bash Tests/CheckDevPackage.sh` 复核。见[打包边界](architecture.md#开发版测试包)。本次授权限于测试包工作流的提交、合入与下载验收，后续推送和正式发行另行确认。
 
 ## 并行保留的数据与渠道路线
 

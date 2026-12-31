@@ -30,6 +30,10 @@ check() {
         echo "PASS Inkmole $channel ($identifier) $locale"
     done
 }
+if [[ $# == 2 && $1 == --dev ]]; then
+    check "$2" Dev com.amberkeeper.macos.dev
+    exit 0
+fi
 check "$1" Dev com.amberkeeper.macos.dev
 check "$2" Preview com.amberkeeper.macos.preview
 check "$3" Tests com.amberkeeper.macos.tests

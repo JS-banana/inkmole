@@ -1,5 +1,11 @@
 # 独立原生版验收
 
+## 2026-12-31 · 通用开发包
+
+在 Apple 芯片、macOS 27.2、Swift 6.4.4 上，`make package-dev` 分别编译 arm64 和 x86_64，再合并、临时签名，三种语言的资源与原开发身份检查均通过。初次调用 `lipo` 一次检查两个架构时报参数错误。改为逐个检查后重跑完整构建通过，单架构样本无法通过另一架构的检查。
+
+独立复跑 [CheckDevPackage.sh](../Tests/CheckDevPackage.sh) 和 `shasum -a 256 -c SHA256SUMS` 通过。解开 ZIP、只读挂载 DMG 后两份应用内容一致，签名、可执行权限、许可文件及 DMG 应用程序链接正确。改动 ZIP 或缺少 DMG 的临时样本均被拒绝，检查后无遗留挂载。两个工作流通过 actionlint 检查。没有启动开发版或访问用户资料，也未在 Intel 实机和最低目标系统上运行。远端按提交查看 [开发包工作流](https://github.com/JS-banana/inkmole/actions/workflows/build.yml)。
+
 ## 2026-12-29 · 账号预览构建
 
 [macOS 26.7.3 的复测](https://github.com/JS-banana/inkmole/actions/runs/52520145916/job/162495967288)通过下述 525 项测试和开发包构建。随后 Swift 6.3.3 在为 [Accounts.swift](../Preview/Accounts.swift) 的布尔值绑定生成中间代码时中止。仅在预览中改用 `@Bindable` 的可写键路径。切换仍由原有的示例空间与档案操作校验，重复选择不清空搜索，锁定后迟到的选择器更新不能重新打开示例。
