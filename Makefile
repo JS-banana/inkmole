@@ -1,4 +1,5 @@
-SWIFT := xcrun swiftc -swift-version 6 -target $(shell uname -m)-apple-macosx15.4 -parse-as-library -default-isolation MainActor -warnings-as-errors
+MAC_ARCH := $(shell uname -m)
+SWIFT := xcrun swiftc -swift-version 6 -target $(MAC_ARCH)-apple-macosx15.4 -parse-as-library -default-isolation MainActor -warnings-as-errors
 CORE := $(wildcard App/Library/*.swift App/Browser/*.swift App/Compare/*.swift App/Brand/*.swift)
 MAC := $(CORE) $(wildcard App/*.swift App/UI/*.swift)
 BROWSER_ASSETS := $(wildcard App/Browser/*.js) App/Browser/Rules.json
@@ -70,6 +71,10 @@ endif
 app: app-build
 	$(call require-closed,com.amberkeeper.macos.dev,请先退出当前开发版。)
 	open "$(MAC_APP)"
+
+.PHONY: package-dev
+package-dev: icons
+	bash App/Brand/package-dev.sh
 
 records: app-build
 	$(call require-closed,com.amberkeeper.macos.dev,请先退出当前开发版。)

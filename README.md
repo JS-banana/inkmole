@@ -6,7 +6,7 @@
 
 在一个原生窗口里切换 ChatGPT、Claude 和 DeepSeek 官网。选择哪些问答留在自己的 Mac 上，日后凭几个字找回原话，读懂当时的想法，接着聊。
 
-[公共源码](https://github.com/JS-banana/inkmole) · [MIT 许可](LICENSE) · [离线体验](#在-mac-上试用)
+[公共源码](https://github.com/JS-banana/inkmole) · [MIT 许可](LICENSE) · [离线体验](#在-mac-上试用) · [下载开发版](#下载开发版)
 
 **开发版**打开聊天选站页。选站后才加载对应官网，每站每次启动默认不保存。可并排两站，也可以一边聊天一边查本机原话。书本入口保留离线阅读、检索、精选、已存回答对比。多目标发送只有本机演练。
 
@@ -57,6 +57,14 @@ make preview
 
 这个入口只用内存示例，不登录网站、不访问开发库。锁定演示用于检查内容隐藏和任务失效，不提供真实身份认证或加密。
 
+## 下载开发版
+
+1. 登录 GitHub，打开 [Build Inkmole Dev](https://github.com/JS-banana/inkmole/actions/workflows/build.yml)，选择 `main` 上最近一次成功的运行。核对提交后，从运行摘要或 Artifacts 下载。测试包保留 30 天。
+2. 解开外层压缩包，在含 `SHA256SUMS` 的目录运行 `shasum -a 256 -c SHA256SUMS`。确认 ZIP 和 DMG 均为 `OK`。
+3. 两种格式包含同一份 `Inkmole Dev.app`，目标为 Apple 芯片和 Intel 的 macOS 15.4+。先退出已有开发版，然后解开 ZIP 或从 DMG 拖到「应用程序」。
+
+**开发版使用临时签名，未经过 Apple 公证，macOS 可能阻止打开。** 可按下节从源码构建。此包沿用本机已有的开发资料库和各站登录环境。只想体验虚构内容时，请使用上方的 `make preview`。
+
 ## 开发版与本地记录
 
 先用 `lsappinfo find bundleID=com.amberkeeper.macos.dev` 核对所有路径。已有实例时仅用 `make app-build MAC_APP=".build/Review/Inkmole Dev.app"` 编译独立复核包，不启动第二份。无实例且需要使用本人获准的开发环境时，再运行下方命令。
@@ -92,7 +100,9 @@ make verify SWIFT_FLAGS=-O
 make check-bundles
 ```
 
-这些检查均无需真实账号。`make snapshots` 生成合成内容预览到 `.build/Previews/`。`make measure-history` 在临时 SQLite 库中分别测量 1 千、1 万、10 万轮的读取、分组、首屏离屏绘制、分页、查询 p95 和并发查询时的写入。`make measure-workspace` 只启动预览包，分开报告示例页面可输入等待、驻留切换、快照和空闲成本。`make check-residence` 检查三页静置后首次提交的归属。不要和其他构建并行测量。回环验证还需要 Rust 1.85+、系统 Python 3 和 OpenSSL。测试与回环验证只使用自有页面。没有发布包、自动更新或远端部署。
+这些检查均无需真实账号。`make snapshots` 生成合成内容预览到 `.build/Previews/`。`make measure-history` 在临时 SQLite 库中分别测量 1 千、1 万、10 万轮的读取、分组、首屏离屏绘制、分页、查询 p95 和并发查询时的写入。`make measure-workspace` 只启动预览包，分开报告示例页面可输入等待、驻留切换、快照和空闲成本。`make check-residence` 检查三页静置后首次提交的归属。不要和其他构建并行测量。回环验证还需要 Rust 1.85+、系统 Python 3 和 OpenSSL。测试与回环验证只使用自有页面。
+
+退出开发版后运行 `make package-dev`，在 `.build/Packages/` 生成并校验通用开发包。在仓库根目录运行 `bash Tests/CheckDevPackage.sh` 可复查，也可传入解开后的 Artifact 目录。[构建流程](.github/workflows/build.yml)支持手动运行和推送到 `main` 时构建。涉及构建输入的 PR 只验证打包。没有自动创建 GitHub Release 或自动更新。
 
 [原生验证基线](docs/sites.md) · [回环和性能对照](docs/verification.md)
 
